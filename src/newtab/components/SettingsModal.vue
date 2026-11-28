@@ -2494,11 +2494,11 @@ async function handleManualSyncToOneDrive(showFeedback = true) {
       oneDriveHandleMissing.value = false
       await saveSettings(props.settings, false)
       emit('update-settings', props.settings)
-      await checkSyncStatus()
       if (showFeedback) {
         const fileName = getEffectiveFileName(oneDriveConfig.value.backupFileName)
         setBackupFeedback('success', `已成功备份到 ${oneDriveConfig.value.directoryName || '所选目录'}/${fileName}`)
       }
+      await checkSyncStatus().catch(() => {})
     } else {
       if (res.needsRebind) {
         oneDriveHandleMissing.value = true

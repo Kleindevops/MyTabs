@@ -4,6 +4,40 @@ import type { AppSettings } from './types'
 const ONEDRIVE_HANDLE_KEY = 'mytabs_onedrive_dir_handle'
 export const DEFAULT_BACKUP_FILENAME = 'mytabs_backup.json'
 
+class OperationTimeoutError extends Error {
+  code: string
+  constructor(message: string, code = 'TIMEOUT') {
+    super(message)
+    this.name = 'OperationTimeoutError'
+    this.code = code
+  }
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  message: string,
+  code = 'TIMEOUT'
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new OperationTimeoutError(message, code))
+    }, ms)
+    promise.then(
+      (val) => {
+        clearTimeout(timer)
+        resolve(val)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      }
+    )
+  })
+}
+
+let activeWritePromise: Promise<void> | null = null
+
 export function getEffectiveFileName(fileName?: string): string {
   const name = fileName?.trim()
   if (!name) return DEFAULT_BACKUP_FILENAME
@@ -28,9 +62,13 @@ export async function inspectBackupFile(
 ): Promise<BackupFileInfo> {
   const effectiveName = getEffectiveFileName(fileName)
   try {
-    const fileHandle = await (dirHandle as any).getFileHandle(effectiveName, { create: false })
-    const file = await fileHandle.getFile()
-    const text = await file.text()
+    const fileHandle = await withTimeout(
+      (dirHandle as any).getFileHandle(effectiveName, { create: false }) as Promise<FileSystemFileHandle>,
+      8000,
+      '读取备份文件句柄超时'
+    )
+    const file = await withTimeout(fileHandle.getFile(), 8000, '读取备份文件元信息超时')
+    const text = await withTimeout(file.text(), 8000, '读取备份文件内容超时')
     let data: AppSettings | undefined
     try {
       data = JSON.parse(text)
@@ -129,8 +167,31 @@ export async function writeBackupToOneDrive(
   customFileName?: string,
   allowInteractivePermission: boolean = true
 ): Promise<{ success: boolean; error?: string; needsRebind?: boolean; timestamp?: number }> {
+  // Prevent concurrent writes (e.g. background auto-sync colliding with manual backup)
+  if (activeWritePromise) {
+    if (!allowInteractivePermission) {
+      return { success: false, error: '已有备份任务正在执行' }
+    }
+    try {
+      await withTimeout(activeWritePromise, 5000, '等待上一次备份完成超时')
+    } catch {
+      // Proceed even if previous background write timed out
+    }
+  }
+
+  let releaseLock!: () => void
+  const lockPromise = new Promise<void>((resolve) => {
+    releaseLock = resolve
+  })
+  activeWritePromise = lockPromise
+
+  let writable: FileSystemWritableFileStream | null = null
   try {
-    const dirHandle = await getOneDriveDirectoryHandle()
+    const dirHandle = await withTimeout(
+      getOneDriveDirectoryHandle(),
+      5000,
+      '读取本地目录授权句柄超时'
+    )
     if (!dirHandle) {
       return {
         success: false,
@@ -139,20 +200,37 @@ export async function writeBackupToOneDrive(
       }
     }
 
-    const status = await (dirHandle as any).queryPermission({ mode: 'readwrite' })
+    const status = await withTimeout(
+      (dirHandle as any).queryPermission({ mode: 'readwrite' }) as Promise<PermissionState>,
+      5000,
+      '检查目录写入权限超时'
+    )
     if (status !== 'granted') {
       if (!allowInteractivePermission) {
         return { success: false, error: '后台自动同步等待目录写入授权' }
       }
-      const reqStatus = await (dirHandle as any).requestPermission({ mode: 'readwrite' })
+      const reqStatus = await withTimeout(
+        (dirHandle as any).requestPermission({ mode: 'readwrite' }) as Promise<PermissionState>,
+        15000,
+        '目录写入授权超时（浏览器未响应授权弹窗），请点击「重新授权目录」或改用下方导出 JSON',
+        'PERMISSION_TIMEOUT'
+      )
       if (reqStatus !== 'granted') {
-        return { success: false, error: '未授予写入权限，请重新点击授权或更换文件夹' }
+        return { success: false, needsRebind: true, error: '未授予写入权限，请重新点击授权或更换文件夹' }
       }
     }
 
     const effectiveName = getEffectiveFileName(customFileName || settings.oneDrive?.backupFileName)
-    const fileHandle = await (dirHandle as any).getFileHandle(effectiveName, { create: true })
-    const writable = await fileHandle.createWritable()
+    const fileHandle = await withTimeout(
+      (dirHandle as any).getFileHandle(effectiveName, { create: true }) as Promise<FileSystemFileHandle>,
+      8000,
+      '打开或创建备份文件超时'
+    )
+    writable = await withTimeout(
+      fileHandle.createWritable() as Promise<FileSystemWritableFileStream>,
+      10000,
+      '获取文件写入流超时（可能被 OneDrive 或其他程序锁定）'
+    )
 
     // Stamp current sync time into the payload so backups carry metadata
     const timestamp = Date.now()
@@ -166,20 +244,30 @@ export async function writeBackupToOneDrive(
     }
 
     const content = JSON.stringify(payload, null, 2)
-    await writable.write(content)
-    await writable.close()
+    await withTimeout(writable.write(content), 10000, '写入备份数据超时')
+    await withTimeout(writable.close(), 12000, '保存关闭备份文件超时（文件可能正被同步盘占用，请稍后重试）')
+    writable = null
 
     return { success: true, timestamp }
   } catch (err: any) {
+    if (writable) {
+      await writable.abort().catch(() => {})
+    }
     const isNotFound = err?.name === 'NotFoundError'
     const isNotAllowed = err?.name === 'NotAllowedError' || err?.name === 'SecurityError'
+    const isPermTimeout = err instanceof OperationTimeoutError && err.code === 'PERMISSION_TIMEOUT'
     return {
       success: false,
-      needsRebind: isNotFound || isNotAllowed,
+      needsRebind: isNotFound || isNotAllowed || isPermTimeout,
       error: isNotFound
         ? '同步文件夹已被移动或删除，请重新选择文件夹'
         : (err?.message || '写入备份文件失败')
     }
+  } finally {
+    if (activeWritePromise === lockPromise) {
+      activeWritePromise = null
+    }
+    releaseLock()
   }
 }
 
