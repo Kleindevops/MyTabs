@@ -37,8 +37,19 @@
       >
         <div class="flex items-center space-x-1.5 font-medium">
           <Lock class="w-3.5 h-3.5 text-amber-300" />
-          <span>个人空间已解锁</span>
+          <span>{{ settings.vaultVerifier ? '个人空间已解锁' : '个人空间（未设密码）' }}</span>
         </div>
+        <template v-if="!settings.vaultVerifier">
+          <span class="w-1 h-1 rounded-full bg-amber-400/50"></span>
+          <button
+            @click="showVaultModal = true"
+            class="flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-100 font-semibold border border-emerald-400/40 transition-colors"
+            title="为个人空间创建访问密码"
+          >
+            <Lock class="w-3 h-3 text-emerald-300" />
+            <span>创建密码</span>
+          </button>
+        </template>
         <span class="w-1 h-1 rounded-full bg-amber-400/50"></span>
         <button
           @click="handleOpenVaultNotes"
@@ -660,9 +671,20 @@ function handleCloseHotNews() {
   saveSettings(settings.value)
 }
 
+function enterVaultDirectly(targetCategoryId = 'cat-vault') {
+  isVaultUnlocked.value = true
+  startVaultAutoLockTimer()
+  activeCategoryId.value = targetCategoryId
+  showToast('已进入个人空间，当前未设置密码，可点击上方「创建密码」进行保护')
+}
+
 function handleCategorySelect(cat: CategoryItem) {
   const isTargetVault = cat.isPrivate || cat.id === 'cat-vault'
   if (isTargetVault && !isVaultUnlocked.value) {
+    if (!settings.value.vaultVerifier) {
+      enterVaultDirectly(cat.id)
+      return
+    }
     pendingCategoryId = cat.id
     showVaultModal.value = true
     return
@@ -681,6 +703,15 @@ function handleLocateBookmark(bm: BookmarkItem) {
   const isPrivate = targetCat?.isPrivate || bm.categoryId === 'cat-vault'
 
   if (isPrivate && !isVaultUnlocked.value) {
+    if (!settings.value.vaultVerifier) {
+      enterVaultDirectly(bm.categoryId)
+      nextTick(() => {
+        bookmarkGridRef.value?.locateBookmark(bm.id)
+        const catName = targetCat?.name || '个人空间'
+        showToast(`已在「${catName}」中定位到图标 “${bm.title}”`)
+      })
+      return
+    }
     pendingCategoryId = bm.categoryId
     pendingLocateBookmark = bm
     showVaultModal.value = true
@@ -716,7 +747,11 @@ function handleClockDoubleClicked() {
     return
   }
 
-  // Double-clicking while outside vault: show transparent unlock prompt
+  // Double-clicking while outside vault: enter directly if no password set, otherwise prompt to unlock
+  if (!settings.value.vaultVerifier) {
+    enterVaultDirectly('cat-vault')
+    return
+  }
   pendingCategoryId = 'cat-vault'
   showVaultModal.value = true
 }
