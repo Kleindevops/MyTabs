@@ -201,6 +201,20 @@
                 </div>
               </div>
             </div>
+
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <button
+                @click="copyUrl(item.id, item.url)"
+                :title="copiedId === item.id ? '已复制链接' : '复制链接'"
+                class="p-1.5 rounded-xl transition-colors"
+                :class="copiedId === item.id
+                  ? 'text-emerald-400 bg-emerald-500/15'
+                  : 'text-slate-400 hover:text-white hover:bg-white/10'"
+              >
+                <Check v-if="copiedId === item.id" class="w-3.5 h-3.5" />
+                <Copy v-else class="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -282,6 +296,19 @@
 
             <!-- Actions -->
             <div class="flex items-center space-x-1.5 shrink-0">
+              <!-- Copy URL button -->
+              <button
+                @click="copyUrl(item.bookmarkId, item.url)"
+                :title="copiedId === item.bookmarkId ? '已复制链接' : '复制链接'"
+                class="p-1.5 rounded-xl transition-colors"
+                :class="copiedId === item.bookmarkId
+                  ? 'text-emerald-400 bg-emerald-500/15'
+                  : 'text-slate-400 hover:text-white hover:bg-white/10'"
+              >
+                <Check v-if="copiedId === item.bookmarkId" class="w-3.5 h-3.5" />
+                <Copy v-else class="w-3.5 h-3.5" />
+              </button>
+
               <!-- Re-test single URL button -->
               <button
                 @click="recheckSingle(item)"
@@ -373,7 +400,9 @@ import {
   Lock,
   Play,
   Square,
-  ChevronDown
+  ChevronDown,
+  Copy,
+  Check
 } from 'lucide-vue-next'
 import type { BookmarkItem, CategoryItem } from '../../shared/types'
 import { checkBookmarkList, checkUrlViaBackground, type UrlCheckResult } from '../../shared/url-checker'
@@ -403,6 +432,8 @@ const checkingSingleId = ref<string | null>(null)
 const checkResults = ref<UrlCheckResult[]>([])
 const activeFilter = ref<'failed' | 'all'>('failed')
 const selectedCategoryId = ref<string>('all')
+const copiedId = ref<string | null>(null)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 let checkAbortController: AbortController | null = null
 
@@ -469,6 +500,29 @@ const displayedResults = computed(() => {
   }
   return checkResults.value
 })
+
+/**
+ * 复制网址到剪贴板
+ */
+async function copyUrl(id: string, url: string) {
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch {
+    const textarea = document.createElement('textarea')
+    textarea.value = url
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
+  copiedId.value = id
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    if (copiedId.value === id) copiedId.value = null
+  }, 1500)
+}
 
 /**
  * 切换检查分类
@@ -648,5 +702,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopCheck()
+  if (copyTimer) {
+    clearTimeout(copyTimer)
+    copyTimer = null
+  }
 })
 </script>
