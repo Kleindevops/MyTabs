@@ -27,29 +27,27 @@
       </div>
     </transition>
     <!-- Header -->
-    <header class="flex items-center justify-between px-4 py-3 bg-slate-900/90 border-b border-slate-800 backdrop-blur-md shrink-0">
-      <div class="flex items-center space-x-2">
-        <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shadow-md shadow-blue-500/25">
+    <header class="flex items-center justify-between px-3 py-2.5 bg-slate-900/90 border-b border-slate-800 backdrop-blur-md shrink-0 gap-2">
+      <div class="flex items-center space-x-2 shrink-0">
+        <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shadow-md shadow-blue-500/25 shrink-0">
           <Radio class="w-4 h-4 text-white animate-pulse" />
         </div>
-        <div>
-          <h1 class="text-sm font-semibold text-white tracking-wide flex items-center gap-1.5">
-            <span>资源嗅探器</span>
-            <span class="text-[11px] px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 font-mono">
-              {{ displayedResources.length }}
-            </span>
-          </h1>
-        </div>
+        <h1 class="text-[13px] font-semibold text-white tracking-wide flex items-center gap-1.5 whitespace-nowrap">
+          <span>资源嗅探器</span>
+          <span class="text-[11px] px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 font-mono">
+            {{ displayedResources.length }}
+          </span>
+        </h1>
       </div>
 
-      <div class="flex items-center space-x-1.5 text-xs">
+      <div class="flex items-center space-x-1 text-xs shrink-0">
         <!-- Bilingual Webpage Translation Button -->
         <button
           @click="toggleCurrentPageTranslate"
           title="双语对照翻译当前网页 (快捷键 Alt+W)"
-          class="px-2 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/35 text-indigo-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px]"
+          class="px-2 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/35 text-indigo-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px] whitespace-nowrap shrink-0"
         >
-          <Languages class="w-3.5 h-3.5 text-indigo-400" />
+          <Languages class="w-3.5 h-3.5 text-indigo-400 shrink-0" />
           <span>网页翻译</span>
         </button>
 
@@ -57,27 +55,27 @@
         <button
           @click="cleanCurrentPagePopups"
           title="一键净化当前页面的流氓弹窗与遮罩层"
-          class="px-2 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/80 border border-emerald-500/30 text-emerald-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px]"
+          class="px-2 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/80 border border-emerald-500/30 text-emerald-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px] whitespace-nowrap shrink-0"
         >
-          <ShieldCheck class="w-3.5 h-3.5 text-emerald-400" />
+          <ShieldCheck class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>净化弹窗</span>
         </button>
 
-        <!-- Sort Toggle Button -->
+        <!-- Reader Mode Button -->
         <button
-          @click="toggleSort"
-          :title="sortBy === 'size' ? '当前：按文件体积降序' : '当前：按捕获时间排序'"
-          class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px]"
+          @click="toggleCurrentPageReaderMode"
+          title="提取当前网页正文，开启纯净沉浸式阅读模式 (按 Esc 退出)"
+          class="px-2 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/80 border border-amber-500/35 text-amber-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px] whitespace-nowrap shrink-0"
         >
-          <ArrowUpDown class="w-3 h-3 text-blue-400" />
-          <span>{{ sortBy === 'size' ? '体积降序' : '最新时间' }}</span>
+          <BookOpen class="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>阅读模式</span>
         </button>
 
         <!-- Clear resources -->
         <button
           @click="clearResources"
           title="清空当前嗅探列表"
-          class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors shrink-0"
         >
           <Trash2 class="w-4 h-4" />
         </button>
@@ -85,14 +83,14 @@
     </header>
 
     <!-- Filter Bar -->
-    <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800/80 bg-slate-900/50 text-xs shrink-0">
-      <div class="flex items-center space-x-1">
+    <div class="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-slate-800/80 bg-slate-900/50 text-xs shrink-0">
+      <div class="flex items-center space-x-1 min-w-0">
         <button
           v-for="filter in filters"
           :key="filter.type"
           @click="currentFilter = filter.type"
           :class="[
-            'px-2.5 py-1 rounded-lg transition-all font-medium text-xs flex items-center space-x-1',
+            'px-2 py-1 rounded-lg transition-all font-medium text-[11px] flex items-center space-x-1 whitespace-nowrap shrink-0',
             currentFilter === filter.type
               ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
@@ -109,19 +107,31 @@
         </button>
       </div>
 
-      <!-- Hide Chunks Toggle (when in All Videos filter) -->
-      <label
-        v-if="currentFilter === 'video'"
-        class="flex items-center space-x-1.5 text-[11px] text-slate-400 hover:text-slate-300 cursor-pointer"
-        title="过滤掉无意义的2秒切片片段"
-      >
-        <input
-          type="checkbox"
-          v-model="hideChunksInVideos"
-          class="w-3.5 h-3.5 rounded text-blue-600 accent-blue-600 cursor-pointer"
-        />
-        <span>隐藏碎片切片</span>
-      </label>
+      <div class="flex items-center space-x-1.5 shrink-0">
+        <!-- Hide Chunks Toggle (when in All Videos filter) -->
+        <label
+          v-if="currentFilter === 'video'"
+          class="flex items-center space-x-1 text-[11px] text-slate-400 hover:text-slate-300 cursor-pointer whitespace-nowrap"
+          title="过滤掉无意义的2秒切片片段"
+        >
+          <input
+            type="checkbox"
+            v-model="hideChunksInVideos"
+            class="w-3.5 h-3.5 rounded text-blue-600 accent-blue-600 cursor-pointer"
+          />
+          <span>去切片</span>
+        </label>
+
+        <!-- Sort Toggle Button -->
+        <button
+          @click="toggleSort"
+          :title="sortBy === 'size' ? '当前：按文件体积降序（点击切换为最新时间）' : '当前：按捕获时间排序（点击切换为体积降序）'"
+          class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px] whitespace-nowrap shrink-0 border border-slate-700/70"
+        >
+          <ArrowUpDown class="w-3 h-3 text-blue-400 shrink-0" />
+          <span>{{ sortBy === 'size' ? '体积降序' : '最新时间' }}</span>
+        </button>
+      </div>
     </div>
 
     <!-- Smart Guidance Hint when multiple videos exist -->
@@ -373,7 +383,7 @@
 import { ref, computed, onMounted } from 'vue'
 import {
   Radio, Trash2, Video, Music, Image, Download, Copy, Check, Sparkles, ShieldCheck,
-  ExternalLink, ArrowUpDown, Play, Square, Crown, Flame, Terminal, Languages
+  ExternalLink, ArrowUpDown, Play, Square, Crown, Flame, Terminal, Languages, BookOpen
 } from 'lucide-vue-next'
 import type { SniffedResource } from '../shared/types'
 
@@ -560,6 +570,30 @@ async function cleanCurrentPagePopups() {
     }
   } catch (err) {
     showToast('当前页面受保护或暂无弹窗遮罩')
+  }
+}
+
+async function toggleCurrentPageReaderMode() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (!tab?.id) {
+      showToast('未找到活动网页')
+      return
+    }
+    if (tab.url && /^(chrome|edge|about|chrome-extension):/i.test(tab.url)) {
+      showToast('浏览器内置系统页面不支持阅读模式')
+      return
+    }
+    const res = await sendMessageWithAutoInject(tab.id, { type: 'TOGGLE_READER_MODE' })
+    if (res?.error === 'no_content') {
+      showToast('当前页面未检测到可提取的正文内容')
+    } else if (res?.active) {
+      window.close()
+    } else {
+      showToast('已退出阅读模式')
+    }
+  } catch {
+    showToast('当前页面受浏览器安全策略保护，请刷新网页后重试')
   }
 }
 

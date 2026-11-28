@@ -1,5 +1,6 @@
 // Content script: DOM Media Detector, Webpage Article Text Extractor, Smart Popup Interceptor & Immersive Translator
 import { initImmersiveTranslation, togglePageBilingualTranslation, updateImmersiveConfig } from './immersive'
+import { toggleReaderMode } from './reader-mode'
 
 // ==========================================
 // 1. Media Detection (Deduplicated & Debounced)
@@ -399,6 +400,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.type === 'TOGGLE_PAGE_BILINGUAL') {
     const state = togglePageBilingualTranslation()
     sendResponse({ success: true, state })
+    return true
+  }
+
+  if (request.type === 'TOGGLE_READER_MODE') {
+    toggleReaderMode()
+      .then((res) => sendResponse({ success: true, ...res }))
+      .catch(() => sendResponse({ success: false, error: 'failed' }))
     return true
   }
 
