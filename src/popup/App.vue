@@ -505,6 +505,24 @@ function unwrapMediaUrl(rawUrl: string): string {
   return rawUrl
 }
 
+async function sendMessageWithAutoInject(tabId: number, message: any): Promise<any> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, message)
+  } catch {
+    // Tab was likely already open before extension update/reload; inject content.js dynamically
+    if (typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+      await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        files: ['content.js']
+      })
+      // Allow a brief tick for content.js to read initial settings from storage
+      await new Promise((r) => setTimeout(r, 120))
+      return await chrome.tabs.sendMessage(tabId, message)
+    }
+    throw new Error('CONTENT_SCRIPT_UNAVAILABLE')
+  }
+}
+
 async function toggleCurrentPageTranslate() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -512,7 +530,11 @@ async function toggleCurrentPageTranslate() {
       showToast('未找到活动网页')
       return
     }
-    const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PAGE_BILINGUAL' })
+    if (tab.url && /^(chrome|edge|about|chrome-extension):/i.test(tab.url)) {
+      showToast('浏览器内置系统页面不支持网页翻译')
+      return
+    }
+    const res = await sendMessageWithAutoInject(tab.id, { type: 'TOGGLE_PAGE_BILINGUAL' })
     if (res?.state === 'disabled') {
       showToast('翻译功能已在设置中关闭，请先在设置中开启')
     } else if (res?.state === 'hidden') {
@@ -523,7 +545,7 @@ async function toggleCurrentPageTranslate() {
       showToast('已触发当前网页双语对照翻译 (Alt+W)')
     }
   } catch {
-    showToast('当前页面受保护或尚未加载完成，请刷新网页后重试')
+    showToast('当前页面受浏览器安全策略保护，请刷新网页后重试')
   }
 }
 
@@ -531,7 +553,7 @@ async function cleanCurrentPagePopups() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     if (tab?.id) {
-      await chrome.tabs.sendMessage(tab.id, { type: 'MANUAL_CLEAN_PAGE_OVERLAYS' })
+      await sendMessageWithAutoInject(tab.id, { type: 'MANUAL_CLEAN_PAGE_OVERLAYS' })
       showToast('已完成当前网页弹窗与遮罩层净化！')
     } else {
       showToast('未找到活动网页')
