@@ -53,12 +53,15 @@ async function syncDnrRules(config: PopupBlockerConfig): Promise<void> {
       .map((domain, idx) => ({
         id: 1000 + idx,
         priority: 100,
-        action: { type: chrome.declarativeNetRequest.RuleActionType.ALLOW_ALL_REQUESTS },
+        action: { type: chrome.declarativeNetRequest.RuleActionType.ALLOW },
         condition: {
           initiatorDomains: [domain],
           resourceTypes: [
             chrome.declarativeNetRequest.ResourceType.MAIN_FRAME,
-            chrome.declarativeNetRequest.ResourceType.SUB_FRAME
+            chrome.declarativeNetRequest.ResourceType.SUB_FRAME,
+            chrome.declarativeNetRequest.ResourceType.SCRIPT,
+            chrome.declarativeNetRequest.ResourceType.XMLHTTPREQUEST,
+            chrome.declarativeNetRequest.ResourceType.IMAGE
           ]
         }
       }))
