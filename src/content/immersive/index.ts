@@ -78,6 +78,14 @@ function flushPendingTranslations() {
       targetLang: activeConfig.targetLang
     },
     (res) => {
+      if (chrome.runtime?.lastError) {
+        batch.forEach((wrapper) => {
+          wrapper.status = 'failed'
+        })
+        showGlobalNotice('扩展已更新，请刷新网页后再使用翻译')
+        return
+      }
+
       if (res?.success && Array.isArray(res.results)) {
         res.results.forEach((item: any, idx: number) => {
           const wrapper = batch[idx]
@@ -142,24 +150,24 @@ function setupViewportObserver() {
 /**
  * 切换整页双语对照翻译
  */
-export function togglePageBilingualTranslation() {
+export function togglePageBilingualTranslation(): 'showing' | 'hidden' | 'disabled' | 'no_content' {
   if (!activeConfig.enabled) {
     showGlobalNotice('翻译功能已在设置中关闭')
-    return
+    return 'disabled'
   }
 
   if (displayState === 'showing') {
     setTranslationsVisibility(false)
     displayState = 'hidden'
     showGlobalNotice('🌹 已隐藏双语译文')
-    return
+    return 'hidden'
   }
 
   if (displayState === 'hidden') {
     setTranslationsVisibility(true)
     displayState = 'showing'
     showGlobalNotice('🌹 已开启双语对照')
-    return
+    return 'showing'
   }
 
   // 首次运行翻译扫描
@@ -168,12 +176,13 @@ export function togglePageBilingualTranslation() {
 
   if (trackedBlocks.length === 0) {
     showGlobalNotice('本页内容无需翻译或已为中文')
-    return
+    return 'no_content'
   }
 
   displayState = 'showing'
   showGlobalNotice(`🌹 开始双语翻译，共扫描到 ${trackedBlocks.length} 个段落`)
   setupViewportObserver()
+  return 'showing'
 }
 
 /**
@@ -215,8 +224,22 @@ export function initImmersiveTranslation(config?: Partial<ImmersiveConfig>) {
 }
 
 export function updateImmersiveConfig(newConfig: Partial<ImmersiveConfig>) {
+  const prevTargetLang = activeConfig.targetLang
   activeConfig = { ...activeConfig, ...newConfig }
   injectTranslationStyles(activeConfig.bilingualStyle)
+
+  // If target language changed, clear previous bilingual nodes so next toggle translates into the new language
+  if (newConfig.targetLang && newConfig.targetLang !== prevTargetLang && displayState !== 'idle') {
+    if (viewportObserver) {
+      viewportObserver.disconnect()
+      viewportObserver = null
+    }
+    pendingQueue.length = 0
+    trackedBlocks = []
+    displayState = 'idle'
+    document.querySelectorAll('mytabs-trans').forEach((n) => n.remove())
+    document.querySelectorAll('[data-mytabs-scanned]').forEach((el) => el.removeAttribute('data-mytabs-scanned'))
+  }
 
   const isGloballyEnabled = Boolean(activeConfig.enabled)
 

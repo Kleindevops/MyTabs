@@ -397,8 +397,8 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 
   if (request.type === 'TOGGLE_PAGE_BILINGUAL') {
-    togglePageBilingualTranslation()
-    sendResponse({ success: true })
+    const state = togglePageBilingualTranslation()
+    sendResponse({ success: true, state })
     return true
   }
 

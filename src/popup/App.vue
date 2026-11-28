@@ -43,6 +43,16 @@
       </div>
 
       <div class="flex items-center space-x-1.5 text-xs">
+        <!-- Bilingual Webpage Translation Button -->
+        <button
+          @click="toggleCurrentPageTranslate"
+          title="双语对照翻译当前网页 (快捷键 Alt+W)"
+          class="px-2 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/35 text-indigo-300 hover:text-white transition-colors flex items-center space-x-1 text-[11px]"
+        >
+          <Languages class="w-3.5 h-3.5 text-indigo-400" />
+          <span>网页翻译</span>
+        </button>
+
         <!-- Clean Popups Button -->
         <button
           @click="cleanCurrentPagePopups"
@@ -363,7 +373,7 @@
 import { ref, computed, onMounted } from 'vue'
 import {
   Radio, Trash2, Video, Music, Image, Download, Copy, Check, Sparkles, ShieldCheck,
-  ExternalLink, ArrowUpDown, Play, Square, Crown, Flame, Terminal
+  ExternalLink, ArrowUpDown, Play, Square, Crown, Flame, Terminal, Languages
 } from 'lucide-vue-next'
 import type { SniffedResource } from '../shared/types'
 
@@ -493,6 +503,28 @@ function unwrapMediaUrl(rawUrl: string): string {
     }
   } catch {}
   return rawUrl
+}
+
+async function toggleCurrentPageTranslate() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (!tab?.id) {
+      showToast('未找到活动网页')
+      return
+    }
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PAGE_BILINGUAL' })
+    if (res?.state === 'disabled') {
+      showToast('翻译功能已在设置中关闭，请先在设置中开启')
+    } else if (res?.state === 'hidden') {
+      showToast('已隐藏双语译文（再次点击可恢复）')
+    } else if (res?.state === 'no_content') {
+      showToast('当前页面无需翻译或已为目标语言')
+    } else {
+      showToast('已触发当前网页双语对照翻译 (Alt+W)')
+    }
+  } catch {
+    showToast('当前页面受保护或尚未加载完成，请刷新网页后重试')
+  }
 }
 
 async function cleanCurrentPagePopups() {
