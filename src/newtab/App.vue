@@ -94,7 +94,7 @@
       @add-bookmark="openAddBookmarkFromTaskbar"
       @delete-bookmark="handleDeleteBookmark"
       @contextmenu="handleBookmarkContextMenu"
-      @open-settings="showSettings = true"
+      @open-settings="openSettingsTab('features')"
       @open-sidepanel="openSidePanel"
       @open-onedrive="openSettingsTab('onedrive')"
       @move-bookmark="handleMoveBookmark"
@@ -253,6 +253,7 @@ import { generateSalt, createVaultVerifier, verifyVaultPassword } from '../share
 import { changeVaultPasswordService } from '../shared/vault-service'
 import type { AppSettings, CategoryItem, BookmarkItem, VaultNoteItem } from '../shared/types'
 import { initSelectionTranslator, updateSelectionConfig } from '../content/immersive/selection-bubble'
+import { initTripleSpaceTranslator, updateTripleSpaceConfig } from '../content/immersive/input-translator'
 
 // Handle bfcache back-navigation restoration: force clean refresh if restored from cache
 if (typeof window !== 'undefined') {
@@ -319,15 +320,24 @@ const isCurrentInVault = computed(() => {
   return !!currentCat?.isPrivate
 })
 
+const privateCategoryIds = computed(() => {
+  return new Set(
+    (settings.value.categories || [])
+      .filter(c => c.isPrivate || c.id === 'cat-vault')
+      .map(c => c.id)
+  )
+})
+
 // 网址检查隔离数据流：在默认模式下坚决阻断任何个人空间网址与私密分类
 const urlCheckerBookmarks = computed(() => {
   const all = settings.value.bookmarks || []
+  const privIds = privateCategoryIds.value
   if (isCurrentInVault.value) {
     // 个人空间解锁状态：严格只检测个人空间内部专属网址
-    return all.filter(b => b.isPrivate || b.categoryId === 'cat-vault' || (settings.value.categories || []).find(c => c.id === b.categoryId)?.isPrivate)
+    return all.filter(b => b.isPrivate || b.categoryId === 'cat-vault' || privIds.has(b.categoryId))
   }
   // 默认模式：严格只传递常规公共网址，绝不包含个人空间网址
-  return all.filter(b => !b.isPrivate && b.categoryId !== 'cat-vault' && !(settings.value.categories || []).find(c => c.id === b.categoryId)?.isPrivate)
+  return all.filter(b => !b.isPrivate && b.categoryId !== 'cat-vault' && !privIds.has(b.categoryId))
 })
 
 const urlCheckerCategories = computed(() => {
@@ -394,6 +404,13 @@ function setupStorageSync() {
     const incoming = changes[STORAGE_KEY].newValue as AppSettings
     if (!incoming) return
 
+    // Skip redundant echo from our own tab's saveSettings call
+    const curMod = settings.value?.oneDrive?.lastModifiedTime
+    const incMod = incoming.oneDrive?.lastModifiedTime
+    if (curMod && incMod && curMod === incMod && incoming.oneDrive?.lastSyncTime === settings.value?.oneDrive?.lastSyncTime) {
+      return
+    }
+
     // Safely update settings in memory reactively across all tabs
     settings.value = incoming
 
@@ -419,31 +436,37 @@ onMounted(async () => {
     console.warn('Loading settings:', err)
   }
 
-  // Initialize selection translator on NewTab
+  // Initialize selection & triple-space translators on NewTab
   try {
     const imCfg = settings.value.immersiveTranslate
-    const isTransEnabled = Boolean(imCfg?.enabled && (imCfg?.selectionTranslate ?? true))
+    const isEnabled = imCfg?.enabled !== false
+    const isTransEnabled = Boolean(isEnabled && (imCfg?.selectionTranslate ?? true))
+    const isTripleSpaceEnabled = Boolean(isEnabled && (imCfg?.tripleSpaceTranslate ?? true))
     const triggerMode = imCfg?.selectionTriggerMode || 'bubble'
     const targetLang = imCfg?.targetLang || 'zh-Hans'
     const adaptiveSize = imCfg?.selectionAdaptiveSize !== false
     const resizable = imCfg?.selectionResizable !== false
     initSelectionTranslator(isTransEnabled, targetLang, triggerMode, adaptiveSize, resizable)
+    initTripleSpaceTranslator(isTripleSpaceEnabled, targetLang)
   } catch (err) {
     console.warn('Init selection translator in newtab:', err)
   }
 })
 
-// Keep selection translator in sync with settings changes on NewTab
+// Keep translators in sync with settings changes on NewTab
 watch(
   () => settings.value.immersiveTranslate,
   (imCfg) => {
     if (!imCfg) return
-    const isTransEnabled = Boolean(imCfg.enabled && (imCfg.selectionTranslate ?? true))
+    const isEnabled = imCfg.enabled !== false
+    const isTransEnabled = Boolean(isEnabled && (imCfg.selectionTranslate ?? true))
+    const isTripleSpaceEnabled = Boolean(isEnabled && (imCfg.tripleSpaceTranslate ?? true))
     const triggerMode = imCfg.selectionTriggerMode || 'bubble'
     const targetLang = imCfg.targetLang || 'zh-Hans'
     const adaptiveSize = imCfg.selectionAdaptiveSize !== false
     const resizable = imCfg.selectionResizable !== false
     updateSelectionConfig(isTransEnabled, targetLang, triggerMode, adaptiveSize, resizable)
+    updateTripleSpaceConfig(isTripleSpaceEnabled, targetLang)
   },
   { deep: true }
 )
@@ -605,21 +628,15 @@ function startVaultAutoLockTimer() {
     return
   }
 
-  let remaining = minutes * 60
-  vaultAutoLockTimer = window.setInterval(() => {
-    if (remaining > 1) {
-      remaining--
-    } else {
-      // Auto-lock when countdown expires
-      stopVaultAutoLockTimer()
-      handleLockVault()
-    }
-  }, 1000)
+  vaultAutoLockTimer = window.setTimeout(() => {
+    vaultAutoLockTimer = null
+    handleLockVault()
+  }, minutes * 60 * 1000)
 }
 
 function stopVaultAutoLockTimer() {
   if (vaultAutoLockTimer) {
-    clearInterval(vaultAutoLockTimer)
+    clearTimeout(vaultAutoLockTimer)
     vaultAutoLockTimer = null
   }
 }
@@ -959,31 +976,37 @@ function handleDeleteMultipleBookmarksFromChecker(ids: string[]) {
 }
 
 function onSettingsUpdated(newSettings: AppSettings) {
-  settings.value = JSON.parse(JSON.stringify(newSettings))
+  settings.value = newSettings
   try {
     const imCfg = settings.value.immersiveTranslate
-    const isTransEnabled = Boolean(imCfg?.enabled && (imCfg?.selectionTranslate ?? true))
+    const isEnabled = imCfg?.enabled !== false
+    const isTransEnabled = Boolean(isEnabled && (imCfg?.selectionTranslate ?? true))
+    const isTripleSpaceEnabled = Boolean(isEnabled && (imCfg?.tripleSpaceTranslate ?? true))
     const triggerMode = imCfg?.selectionTriggerMode || 'bubble'
     const targetLang = imCfg?.targetLang || 'zh-Hans'
     const adaptiveSize = imCfg?.selectionAdaptiveSize !== false
     const resizable = imCfg?.selectionResizable !== false
     updateSelectionConfig(isTransEnabled, targetLang, triggerMode, adaptiveSize, resizable)
+    updateTripleSpaceConfig(isTripleSpaceEnabled, targetLang)
   } catch (err) {
     console.warn('Update selection translator in newtab:', err)
   }
 }
 
 function onSettingsUpdatedAndSaved(newSettings: AppSettings) {
-  settings.value = JSON.parse(JSON.stringify(newSettings))
+  settings.value = newSettings
   saveSettings(newSettings)
   try {
     const imCfg = settings.value.immersiveTranslate
-    const isTransEnabled = Boolean(imCfg?.enabled && (imCfg?.selectionTranslate ?? true))
+    const isEnabled = imCfg?.enabled !== false
+    const isTransEnabled = Boolean(isEnabled && (imCfg?.selectionTranslate ?? true))
+    const isTripleSpaceEnabled = Boolean(isEnabled && (imCfg?.tripleSpaceTranslate ?? true))
     const triggerMode = imCfg?.selectionTriggerMode || 'bubble'
     const targetLang = imCfg?.targetLang || 'zh-Hans'
     const adaptiveSize = imCfg?.selectionAdaptiveSize !== false
     const resizable = imCfg?.selectionResizable !== false
     updateSelectionConfig(isTransEnabled, targetLang, triggerMode, adaptiveSize, resizable)
+    updateTripleSpaceConfig(isTripleSpaceEnabled, targetLang)
   } catch (err) {
     console.warn('Update selection translator in newtab:', err)
   }

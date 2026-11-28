@@ -15,15 +15,17 @@ setupPopupBlocker()
 
 let isTranslationEnabled = true
 
-// Load privacy rules and translation state into memory on launch
-loadSettings().then((settings) => {
-  if (settings?.privacyRules) {
-    updatePrivacyRules(settings.privacyRules)
-  }
-  if (settings?.immersiveTranslate) {
-    isTranslationEnabled = settings.immersiveTranslate.enabled !== false
-  }
-})
+// Ensure settings are loaded before handling translation/privacy requests after SW wake-up
+const settingsReady = loadSettings()
+  .then((settings) => {
+    if (settings?.privacyRules) {
+      updatePrivacyRules(settings.privacyRules)
+    }
+    if (settings?.immersiveTranslate) {
+      isTranslationEnabled = settings.immersiveTranslate.enabled !== false
+    }
+  })
+  .catch(() => {})
 
 // Listen to storage changes to update cached rules and translation state in real-time
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -241,13 +243,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'TRANSLATE_BATCH_TEXTS' && Array.isArray(message.texts)) {
-    if (!isTranslationEnabled) {
-      sendResponse({ success: false, error: 'TRANSLATION_DISABLED' })
-      return true
-    }
-    batchTranslateViaEdge(message.texts, message.targetLang || 'zh-Hans', message.fromLang)
-      .then((results) => {
-        sendResponse({ success: true, results })
+    settingsReady
+      .then(() => {
+        if (!isTranslationEnabled) {
+          sendResponse({ success: false, error: 'TRANSLATION_DISABLED' })
+          return
+        }
+        return batchTranslateViaEdge(message.texts, message.targetLang || 'zh-Hans', message.fromLang)
+          .then((results) => {
+            sendResponse({ success: true, results })
+          })
       })
       .catch((err) => {
         sendResponse({ success: false, error: String(err) })
@@ -256,13 +261,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'TRANSLATE_SINGLE_TEXT' && typeof message.text === 'string') {
-    if (!isTranslationEnabled) {
-      sendResponse({ success: false, error: 'TRANSLATION_DISABLED' })
-      return true
-    }
-    translateSingleText(message.text, message.targetLang || 'zh-Hans', message.fromLang)
-      .then((translated) => {
-        sendResponse({ success: true, translated })
+    settingsReady
+      .then(() => {
+        if (!isTranslationEnabled) {
+          sendResponse({ success: false, error: 'TRANSLATION_DISABLED' })
+          return
+        }
+        return translateSingleText(message.text, message.targetLang || 'zh-Hans', message.fromLang)
+          .then((translated) => {
+            sendResponse({ success: true, translated })
+          })
       })
       .catch((err) => {
         sendResponse({ success: false, error: String(err) })

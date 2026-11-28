@@ -65,8 +65,8 @@
                 ? 'ring-4 ring-blue-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_35px_rgba(59,130,246,0.95)]'
                 : (!bm.bgColor || bm.bgColor === 'transparent'
                     ? (isSmallIcon(bm)
-                        ? 'bg-white/15 hover:bg-white/25 border border-white/20 shadow-md backdrop-blur-md'
-                        : (bm.icon ? 'bg-transparent border border-transparent hover:bg-white/10 hover:border-white/20' : 'bg-white/10 hover:bg-white/20 border border-white/20 shadow-lg')
+                        ? 'bg-white/15 hover:bg-white/25 border border-white/20 shadow-md'
+                        : (bm.icon && !failedIconMap[bm.id] ? 'bg-transparent border border-transparent hover:bg-white/10 hover:border-white/20' : 'bg-white/10 hover:bg-white/20 border border-white/20 shadow-lg')
                       )
                     : 'border border-white/20 shadow-lg group-hover:shadow-2xl'
                   )
@@ -81,7 +81,7 @@
 
             <!-- Favicon or Initial Character -->
             <img
-              v-if="bm.icon"
+              v-if="bm.icon && !failedIconMap[bm.id]"
               :src="bm.icon"
               :alt="bm.title"
               draggable="false"
@@ -92,10 +92,19 @@
                   : 'w-10 h-10 md:w-12 md:h-12 rounded-xl'
               ]"
               @load="handleIconLoaded(bm.id, $event)"
-              @error="bm.icon = undefined"
+              @error="failedIconMap[bm.id] = true"
             />
             <span v-else class="text-xl md:text-2xl font-bold text-white tracking-wider drop-shadow-md pointer-events-none select-none">
               {{ bm.title ? bm.title.slice(0, 1).toUpperCase() : 'W' }}
+            </span>
+
+            <!-- Local App / Protocol shortcut badge -->
+            <span
+              v-if="isLocalAppShortcut(bm)"
+              title="本机软件 / 协议快捷启动"
+              class="absolute bottom-1 left-1 px-1 py-0.2 bg-sky-900/90 border border-sky-400/40 rounded text-[8px] text-sky-200 font-mono shadow-sm pointer-events-none select-none"
+            >
+              本地
             </span>
 
             <!-- Incognito tag if private -->
@@ -185,7 +194,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Plus, ChevronLeft, ChevronRight, MapPin } from 'lucide-vue-next'
 import type { BookmarkItem, CategoryItem } from '../../shared/types'
-import { isSmallFavicon } from '../../shared/favicon'
+import { isSmallFavicon, isCustomProtocolUrl, launchExternalProtocol } from '../../shared/favicon'
 
 const props = defineProps<{
   bookmarks: BookmarkItem[]
@@ -210,6 +219,15 @@ const dragOverBmId = ref<string | null>(null)
 const highlightedBmId = ref<string | null>(null)
 let highlightTimer: any = null
 const smallIconMap = ref<Record<string, boolean>>({})
+const failedIconMap = ref<Record<string, boolean>>({})
+
+const privateCategoryIdSet = computed(() => {
+  return new Set(
+    (props.categories || [])
+      .filter(c => c.isPrivate || c.id === 'cat-vault')
+      .map(c => c.id)
+  )
+})
 
 // Total pages needed: total slots = bookmarks + 1 ("添加" button)
 const totalPages = computed(() => {
@@ -395,15 +413,23 @@ function handleDrop(e: DragEvent, targetBm: BookmarkItem) {
   }
 }
 
+function isLocalAppShortcut(bm: BookmarkItem): boolean {
+  return bm.itemType === 'app' || isCustomProtocolUrl(bm.url)
+}
+
 function isPrivateBookmark(bm: BookmarkItem): boolean {
   if (bm.openInIncognito) return true
   if (bm.categoryId === 'cat-vault') return true
-  if (props.categories?.find(c => c.id === bm.categoryId)?.isPrivate) return true
+  if (privateCategoryIdSet.value.has(bm.categoryId)) return true
   return false
 }
 
 function openBookmark(bm: BookmarkItem) {
   if (!bm?.url) return
+  if (isCustomProtocolUrl(bm.url)) {
+    launchExternalProtocol(bm.url)
+    return
+  }
   if (isPrivateBookmark(bm)) {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       chrome.runtime.sendMessage({ type: 'OPEN_INCOGNITO', url: bm.url }, (res) => {

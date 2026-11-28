@@ -1127,19 +1127,21 @@
                   <div class="text-xs font-medium text-slate-200">当前同步文件夹</div>
                   <div class="text-xs text-sky-400 font-mono mt-0.5 flex items-center gap-1.5">
                     <FolderSync class="w-3.5 h-3.5 shrink-0" />
-                    <span>{{ settings.oneDrive?.directoryName || '尚未选择同步文件夹' }}</span>
+                    <span>{{ oneDriveConfig.directoryName || '尚未选择同步文件夹' }}</span>
                   </div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button
+                    type="button"
                     @click="handlePickOneDrive"
                     class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shadow-md shadow-blue-600/20 transition-all flex items-center space-x-1.5"
                   >
                     <FolderSync class="w-3.5 h-3.5" />
-                    <span>{{ settings.oneDrive?.hasDirectory ? '更换授权目录' : '选择存储文件夹' }}</span>
+                    <span>{{ oneDriveConfig.hasDirectory ? (oneDriveHandleMissing ? '重新授权目录' : '更换授权目录') : '选择存储文件夹' }}</span>
                   </button>
                   <button
-                    v-if="settings.oneDrive?.hasDirectory"
+                    type="button"
+                    v-if="oneDriveConfig.hasDirectory"
                     @click="handleUnbindOneDrive"
                     title="解除目录授权绑定"
                     class="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/50 text-slate-400 hover:text-rose-300 transition-colors"
@@ -1158,7 +1160,7 @@
                 <div class="flex items-center gap-1.5">
                   <input
                     type="text"
-                    v-model="settings.oneDrive.backupFileName"
+                    v-model="oneDriveConfig.backupFileName"
                     @blur="handleBackupFileNameChange"
                     @keyup.enter="handleBackupFileNameChange"
                     placeholder="mytabs_backup.json"
@@ -1168,13 +1170,32 @@
               </div>
 
               <!-- Status Pill & Actions -->
-              <div v-if="settings.oneDrive?.hasDirectory" class="pt-3 border-t border-slate-800/80 space-y-3">
+              <div v-if="oneDriveConfig.hasDirectory" class="pt-3 border-t border-slate-800/80 space-y-3">
+                <!-- Missing Handle / Permission Warning Banner -->
+                <div
+                  v-if="oneDriveHandleMissing"
+                  class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px] flex items-center justify-between gap-2"
+                >
+                  <span>⚠️ 当前浏览器尚未持有该目录的写入授权（可能是刚导入配置或重装了扩展），请点击「重新授权目录」后再写入，或直接点击下方导出 JSON。</span>
+                  <button
+                    type="button"
+                    @click="handlePickOneDrive"
+                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold shrink-0 transition-colors"
+                  >
+                    立即授权
+                  </button>
+                </div>
+
                 <!-- Status Badge -->
                 <div class="flex items-center justify-between text-xs flex-wrap gap-2">
                   <div class="flex items-center gap-2">
                     <span class="text-slate-400">同步状态:</span>
+                    <span v-if="oneDriveHandleMissing" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-medium">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                      等待重新授权目录
+                    </span>
                     <!-- 1. Remote Newer -->
-                    <span v-if="syncState === 'remote_newer'" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[11px] font-medium animate-pulse">
+                    <span v-else-if="syncState === 'remote_newer'" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[11px] font-medium animate-pulse">
                       <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
                       检测到外部文件更新 (可同步)
                     </span>
@@ -1191,14 +1212,17 @@
                   </div>
 
                   <span class="text-[11px] text-slate-500">
-                    上次落盘: {{ formatTime(settings.oneDrive?.lastSyncTime) }}
+                    上次落盘: {{ formatTime(oneDriveConfig.lastSyncTime) }}
                   </span>
                 </div>
 
                 <!-- Action Buttons -->
                 <div class="flex items-center justify-between pt-1 flex-wrap gap-2">
                   <div class="text-[11px] text-slate-400">
-                    <span v-if="syncState === 'remote_newer'">
+                    <span v-if="oneDriveHandleMissing">
+                      点击右侧按钮将重新选择目录或直接导出 JSON
+                    </span>
+                    <span v-else-if="syncState === 'remote_newer'">
                       外部文件更新于 {{ formatTime(remoteUpdateInfo.remoteModified) }}，包含 {{ remoteUpdateInfo.bookmarkCount }} 个书签
                     </span>
                     <span v-else-if="syncState === 'local_newer'">
@@ -1212,17 +1236,19 @@
                   <div class="flex items-center space-x-2">
                     <!-- Backup Button -->
                     <button
-                      @click="() => handleManualSyncToOneDrive(true)"
+                      type="button"
+                      @click="() => handleManualSyncToOneDrive()"
                       :disabled="isSyncing"
-                      class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1"
-                      :class="syncState === 'local_newer' ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1 disabled:opacity-60"
+                      :class="syncState === 'local_newer' || oneDriveHandleMissing ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'"
                     >
                       <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': isSyncing }" />
-                      <span>立即备份到文件</span>
+                      <span>{{ isSyncing ? '备份中...' : '立即备份到文件' }}</span>
                     </button>
 
                     <!-- Restore Button -->
                     <button
+                      type="button"
                       @click="handleRestoreFromOneDrive"
                       class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors"
                       :class="syncState === 'remote_newer' ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-amber-300'"
@@ -1231,6 +1257,32 @@
                     </button>
                   </div>
                 </div>
+              </div>
+
+              <!-- Inline Non-Blocking Feedback Banner -->
+              <div
+                v-if="backupFeedback"
+                class="p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-all"
+                :class="[
+                  backupFeedback.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : backupFeedback.type === 'error'
+                      ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+                ]"
+              >
+                <span class="flex items-center gap-1.5">
+                  <CheckCircle2 v-if="backupFeedback.type === 'success'" class="w-3.5 h-3.5 shrink-0" />
+                  <AlertCircle v-else class="w-3.5 h-3.5 shrink-0" />
+                  <span>{{ backupFeedback.message }}</span>
+                </span>
+                <button
+                  type="button"
+                  @click="backupFeedback = null"
+                  class="text-white/50 hover:text-white p-0.5 rounded"
+                >
+                  <X class="w-3 h-3" />
+                </button>
               </div>
             </div>
 
@@ -1242,7 +1294,7 @@
               </div>
               <input
                 type="checkbox"
-                v-model="settings.oneDrive.autoSync"
+                v-model="oneDriveConfig.autoSync"
                 @change="saveChanges"
                 class="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
               />
@@ -1250,16 +1302,17 @@
 
             <!-- Manual JSON Backup fallback -->
             <div class="pt-2 border-t border-slate-800">
-              <div class="text-xs font-medium text-slate-300 mb-2">手动文件备份（兜底方案）</div>
+              <div class="text-xs font-medium text-slate-300 mb-2">手动文件备份（一键导出 / 导入 JSON）</div>
               <div class="flex items-center space-x-3">
                 <button
+                  type="button"
                   @click="exportJSON"
-                  class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors flex items-center justify-center space-x-1.5"
+                  class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors flex items-center justify-center space-x-1.5 active:scale-[0.99]"
                 >
                   <Download class="w-3.5 h-3.5" />
                   <span>导出 JSON 配置文件</span>
                 </button>
-                <label class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors flex items-center justify-center space-x-1.5 cursor-pointer">
+                <label class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors flex items-center justify-center space-x-1.5 cursor-pointer active:scale-[0.99]">
                   <Upload class="w-3.5 h-3.5" />
                   <span>导入 JSON 配置文件</span>
                   <input type="file" accept=".json" @change="importJSON" class="hidden" />
@@ -1756,7 +1809,7 @@
                   min="0"
                   max="80"
                   v-model.number="settings.wallpaper.mask"
-                  @input="saveChanges"
+                  @input="saveChangesDebounced"
                   class="w-full accent-blue-500 cursor-pointer"
                 />
               </div>
@@ -1772,7 +1825,7 @@
                   min="0"
                   max="25"
                   v-model.number="settings.wallpaper.blur"
-                  @input="saveChanges"
+                  @input="saveChangesDebounced"
                   class="w-full accent-blue-500 cursor-pointer"
                 />
               </div>
@@ -1823,6 +1876,7 @@ import {
   readBackupFromOneDrive,
   checkExternalUpdate,
   removeOneDriveBinding,
+  getOneDriveHandleStatus,
   DEFAULT_BACKUP_FILENAME,
   getEffectiveFileName
 } from '../../shared/onedrive'
@@ -1932,26 +1986,56 @@ function resetStats() {
   saveChanges()
 }
 
+const oneDriveConfig = computed({
+  get() {
+    if (!props.settings.oneDrive) {
+      props.settings.oneDrive = {
+        hasDirectory: false,
+        autoSync: true,
+        backupFileName: DEFAULT_BACKUP_FILENAME
+      }
+    }
+    return props.settings.oneDrive
+  },
+  set(val) {
+    props.settings.oneDrive = val
+  }
+})
+
 const isSyncing = ref(false)
+const oneDriveHandleMissing = ref(false)
+const backupFeedback = ref<{ type: 'success' | 'error' | 'info'; message: string } | null>(null)
 const remoteUpdateInfo = ref<{ hasUpdate: boolean; remoteModified?: number; bookmarkCount?: number }>({ hasUpdate: false })
 
+function setBackupFeedback(type: 'success' | 'error' | 'info', message: string) {
+  backupFeedback.value = { type, message }
+  emit('toast', message)
+}
+
 const syncState = computed<'unbound' | 'remote_newer' | 'local_newer' | 'synced'>(() => {
-  if (!props.settings.oneDrive?.hasDirectory) return 'unbound'
+  if (!oneDriveConfig.value.hasDirectory) return 'unbound'
   if (remoteUpdateInfo.value.hasUpdate) return 'remote_newer'
-  const lastSync = props.settings.oneDrive?.lastSyncTime || 0
-  const lastMod = props.settings.oneDrive?.lastModifiedTime || 0
+  const lastSync = oneDriveConfig.value.lastSyncTime || 0
+  const lastMod = oneDriveConfig.value.lastModifiedTime || 0
   if (lastMod > lastSync + 1000) return 'local_newer'
   return 'synced'
 })
 
 async function checkSyncStatus() {
-  if (props.settings.oneDrive?.hasDirectory) {
-    const res = await checkExternalUpdate(
-      props.settings.oneDrive?.lastSyncTime,
-      props.settings.oneDrive?.backupFileName
-    )
-    remoteUpdateInfo.value = res
+  if (oneDriveConfig.value.hasDirectory) {
+    const handleStatus = await getOneDriveHandleStatus()
+    oneDriveHandleMissing.value = !handleStatus.hasHandle || handleStatus.permission === 'denied'
+    if (!oneDriveHandleMissing.value) {
+      const res = await checkExternalUpdate(
+        oneDriveConfig.value.lastSyncTime,
+        oneDriveConfig.value.backupFileName
+      )
+      remoteUpdateInfo.value = res
+    } else {
+      remoteUpdateInfo.value = { hasUpdate: false }
+    }
   } else {
+    oneDriveHandleMissing.value = false
     remoteUpdateInfo.value = { hasUpdate: false }
   }
 }
@@ -1966,7 +2050,8 @@ watch(() => activeTab.value, (tab) => {
 
 onMounted(() => {
   checkIncognitoStatus()
-  if (activeTab.value === 'onedrive' || props.settings.oneDrive?.hasDirectory) {
+  fetchTodayBingInfo()
+  if (activeTab.value === 'onedrive' || oneDriveConfig.value.hasDirectory) {
     checkSyncStatus()
   }
 })
@@ -2035,10 +2120,6 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const isPinningBing = ref(false)
 const bingCopyright = ref('')
 const todayBingUrl = ref('')
-
-onMounted(() => {
-  fetchTodayBingInfo()
-})
 
 watch(() => props.initialTab, (newTab) => {
   if (newTab) activeTab.value = newTab
@@ -2348,78 +2429,124 @@ function formatTime(timestamp?: number) {
 }
 
 async function handlePickOneDrive() {
-  const targetFile = props.settings.oneDrive.backupFileName || DEFAULT_BACKUP_FILENAME
+  const targetFile = oneDriveConfig.value.backupFileName || DEFAULT_BACKUP_FILENAME
   const res = await pickOneDriveDirectory(targetFile)
   if (!res.success) {
     if (res.error && res.error !== '用户取消了选择') {
-      alert(res.error)
+      setBackupFeedback('error', res.error)
     }
-    return
+    return false
   }
 
   const dirName = res.dirName || '已选文件夹'
-
-  props.settings.oneDrive.hasDirectory = true
-  props.settings.oneDrive.directoryName = dirName
-  props.settings.oneDrive.backupFileName = targetFile
+  oneDriveConfig.value.hasDirectory = true
+  oneDriveConfig.value.directoryName = dirName
+  oneDriveConfig.value.backupFileName = targetFile
+  oneDriveHandleMissing.value = false
   await saveSettings(props.settings, false)
-  alert(`已成功绑定同步文件夹【${dirName}】！`)
+  emit('update-settings', props.settings)
   await checkSyncStatus()
+
+  if (res.fileInfo?.exists && res.fileInfo.bookmarkCount !== undefined) {
+    setBackupFeedback('info', `已绑定目录【${dirName}】，检测到已有备份（${res.fileInfo.bookmarkCount} 个书签），可点击「从文件同步恢复」或「立即备份到文件」覆盖`)
+  } else {
+    setBackupFeedback('success', `已成功绑定同步文件夹【${dirName}】`)
+  }
+  return true
 }
 
 async function handleUnbindOneDrive() {
   if (!confirm('确定要解除当前同步文件夹的绑定吗？（不会删除您磁盘上的备份文件）')) return
   await removeOneDriveBinding()
-  props.settings.oneDrive.hasDirectory = false
-  props.settings.oneDrive.directoryName = undefined
+  oneDriveConfig.value.hasDirectory = false
+  oneDriveConfig.value.directoryName = undefined
+  oneDriveHandleMissing.value = false
   await saveSettings(props.settings, false)
+  emit('update-settings', props.settings)
   remoteUpdateInfo.value = { hasUpdate: false }
+  setBackupFeedback('info', '已解除同步文件夹绑定')
 }
 
 async function handleBackupFileNameChange() {
-  props.settings.oneDrive.backupFileName = getEffectiveFileName(props.settings.oneDrive.backupFileName)
+  oneDriveConfig.value.backupFileName = getEffectiveFileName(oneDriveConfig.value.backupFileName)
   await saveSettings(props.settings, false)
+  emit('update-settings', props.settings)
   await checkSyncStatus()
 }
 
-async function handleManualSyncToOneDrive(showAlert = true) {
-  isSyncing.value = true
-  const res = await writeBackupToOneDrive(props.settings, props.settings.oneDrive.backupFileName)
-  isSyncing.value = false
-  if (res.success && res.timestamp) {
-    props.settings.oneDrive.lastSyncTime = res.timestamp
-    await saveSettings(props.settings, false)
-    await checkSyncStatus()
-    if (showAlert) {
-      alert('已成功备份到指定文件！')
+async function handleManualSyncToOneDrive(showFeedback = true) {
+  if (isSyncing.value) return
+
+  // If handle is missing or directory isn't bound yet, guide user to pick/authorize folder directly
+  if (!oneDriveConfig.value.hasDirectory || oneDriveHandleMissing.value) {
+    const picked = await handlePickOneDrive()
+    if (!picked) {
+      setBackupFeedback('error', '未授权备份文件夹；您也可以点击下方「导出 JSON 配置文件」直接备份')
+      return
     }
-  } else {
-    alert(`备份失败: ${res.error}`)
+  }
+
+  isSyncing.value = true
+  try {
+    const res = await writeBackupToOneDrive(props.settings, oneDriveConfig.value.backupFileName, true)
+    if (res.success && res.timestamp) {
+      oneDriveConfig.value.lastSyncTime = res.timestamp
+      oneDriveHandleMissing.value = false
+      await saveSettings(props.settings, false)
+      emit('update-settings', props.settings)
+      await checkSyncStatus()
+      if (showFeedback) {
+        const fileName = getEffectiveFileName(oneDriveConfig.value.backupFileName)
+        setBackupFeedback('success', `已成功备份到 ${oneDriveConfig.value.directoryName || '所选目录'}/${fileName}`)
+      }
+    } else {
+      if (res.needsRebind) {
+        oneDriveHandleMissing.value = true
+      }
+      setBackupFeedback('error', `备份失败: ${res.error || '未知错误'}`)
+    }
+  } catch (err: any) {
+    setBackupFeedback('error', `备份异常: ${err?.message || '请改用下方「导出 JSON 配置文件」'}`)
+  } finally {
+    isSyncing.value = false
   }
 }
 
 async function handleRestoreFromOneDrive() {
-  const fileName = props.settings.oneDrive.backupFileName || DEFAULT_BACKUP_FILENAME
+  const fileName = getEffectiveFileName(oneDriveConfig.value.backupFileName)
   if (!confirm(`从文件【${fileName}】同步恢复将覆盖当前的所有设置与书签，确定继续吗？`)) return
-  const res = await readBackupFromOneDrive(fileName)
-  if (res.success && res.data) {
-    res.data.oneDrive = {
-      ...res.data.oneDrive,
-      hasDirectory: true,
-      directoryName: props.settings.oneDrive.directoryName,
-      backupFileName: fileName,
-      lastSyncTime: res.lastModified || Date.now()
+  try {
+    const res = await readBackupFromOneDrive(fileName)
+    if (res.success && res.data) {
+      res.data.oneDrive = {
+        ...res.data.oneDrive,
+        hasDirectory: true,
+        directoryName: oneDriveConfig.value.directoryName,
+        backupFileName: fileName,
+        lastSyncTime: res.lastModified || Date.now()
+      }
+      await saveSettings(res.data, false)
+      emit('update-settings', res.data)
+      await checkSyncStatus()
+      setBackupFeedback('success', '已成功从备份文件同步恢复配置！')
+    } else {
+      if (res.needsRebind) {
+        oneDriveHandleMissing.value = true
+      }
+      setBackupFeedback('error', `同步恢复失败: ${res.error}`)
     }
-    emit('update-settings', res.data)
-    await checkSyncStatus()
-    alert('已成功从备份文件同步恢复配置！')
-  } else {
-    alert(`同步恢复失败: ${res.error}`)
+  } catch (err: any) {
+    setBackupFeedback('error', `同步恢复失败: ${err?.message || '未知错误'}`)
   }
 }
 
 function exportJSON() {
-  exportSettingsAsJSON(props.settings)
+  try {
+    const fileName = exportSettingsAsJSON(props.settings)
+    setBackupFeedback('success', `已导出备份文件 ${fileName}`)
+  } catch (err: any) {
+    setBackupFeedback('error', `导出 JSON 失败: ${err?.message || '未知错误'}`)
+  }
 }
 
 async function importJSON(e: Event) {
@@ -2429,9 +2556,12 @@ async function importJSON(e: Event) {
   try {
     const data = await importSettingsFromJSON(file)
     emit('update-settings', data)
-    alert('导入配置文件成功！')
+    await checkSyncStatus()
+    setBackupFeedback('success', '导入配置文件成功！')
   } catch (err: any) {
-    alert(`导入失败: ${err.message}`)
+    setBackupFeedback('error', `导入失败: ${err?.message || '文件格式无效'}`)
+  } finally {
+    target.value = ''
   }
 }
 
@@ -2814,24 +2944,18 @@ function toggleHotNews() {
   emit('toast', props.settings.showHotNews ? '已开启桌面实时热搜榜' : '已隐藏桌面实时热搜榜')
 }
 
+let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+function saveChangesDebounced() {
+  if (saveDebounceTimer) clearTimeout(saveDebounceTimer)
+  saveDebounceTimer = setTimeout(() => {
+    saveDebounceTimer = null
+    saveChanges()
+  }, 180)
+}
+
 async function saveChanges() {
   await saveSettings(props.settings)
-  emit('update-settings', JSON.parse(JSON.stringify(props.settings)))
-
-  // 实时向所有已打开的网页标签页广播最新配置，确保即时生效
-  try {
-    if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
-      chrome.tabs.query({}, (tabs) => {
-        tabs.forEach((tab) => {
-          if (tab.id && tab.url && !tab.url.startsWith('chrome://') && !tab.url.startsWith('edge://')) {
-            chrome.tabs.sendMessage(tab.id, {
-              type: 'UPDATE_IMMERSIVE_CONFIG',
-              config: props.settings.immersiveTranslate
-            }).catch(() => {})
-          }
-        })
-      })
-    }
-  } catch {}
+  emit('update-settings', props.settings)
 }
 </script>

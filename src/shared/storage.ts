@@ -1,6 +1,6 @@
 import type { AppSettings, SearchEngine, PopupBlockerConfig, PopupBlockerStats, ImmersiveTranslateConfig, VaultNoteItem } from './types'
 import { writeBackupToOneDrive } from './onedrive'
-import { PRESET_SITE_ICONS, extractHostname, findPresetForDomain, getFaviconCandidates, suggestTitleFromUrl } from './favicon'
+import { PRESET_SITE_ICONS, extractHostname, findPresetForDomain, getFaviconCandidates, suggestTitleFromUrl, isCustomProtocolUrl, findPresetAppForUrl } from './favicon'
 
 export const DEFAULT_SEARCH_ENGINES: SearchEngine[] = [
   {
@@ -253,8 +253,17 @@ function mergeSettings(loaded: any): AppSettings {
     if (b.categoryId === 'cat-vault') {
       b = { ...b, openInIncognito: true }
     }
-    // Auto upgrade known presets to official authentic high-res vector icons
-    if (b.url) {
+    // Auto upgrade known presets to official authentic high-res vector icons (skip local app/protocol shortcuts)
+    const isAppShortcut = b.itemType === 'app' || isCustomProtocolUrl(b.url)
+    if (isAppShortcut) {
+      b = { ...b, itemType: 'app' }
+      if (!b.icon && b.url) {
+        const appPreset = findPresetAppForUrl(b.url)
+        if (appPreset) {
+          b = { ...b, icon: appPreset.icon }
+        }
+      }
+    } else if (b.url) {
       const hostname = extractHostname(b.url)
       const preset = findPresetForDomain(hostname)
       if (preset) {
@@ -397,13 +406,42 @@ export async function loadSettings(): Promise<AppSettings> {
   })
 }
 
+let autoSyncTimer: ReturnType<typeof setTimeout> | null = null
+let pendingAutoSyncSettings: AppSettings | null = null
+
+function scheduleAutoSyncToOneDrive(snapshot: AppSettings) {
+  pendingAutoSyncSettings = snapshot
+  if (autoSyncTimer) {
+    clearTimeout(autoSyncTimer)
+  }
+  autoSyncTimer = setTimeout(async () => {
+    const target = pendingAutoSyncSettings
+    pendingAutoSyncSettings = null
+    autoSyncTimer = null
+    if (!target?.oneDrive?.autoSync || !target?.oneDrive?.hasDirectory) return
+    try {
+      const res = await writeBackupToOneDrive(target, target.oneDrive?.backupFileName, false)
+      if (res.success && res.timestamp) {
+        target.oneDrive.lastSyncTime = res.timestamp
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+          chrome.storage.local.set({ [STORAGE_KEY]: target })
+        } else {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(target))
+        }
+      }
+    } catch (err) {
+      console.warn('Auto sync to backup file failed:', err)
+    }
+  }, 1200)
+}
+
 export async function saveSettings(settings: AppSettings, triggerOneDrive = true): Promise<void> {
   if (!settings.oneDrive) {
     settings.oneDrive = { hasDirectory: false, autoSync: true, backupFileName: 'mytabs_backup.json' }
   }
   settings.oneDrive.lastModifiedTime = Date.now()
   const plainData = JSON.parse(JSON.stringify(settings))
-  return new Promise<void>((resolve) => {
+  await new Promise<void>((resolve) => {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
       chrome.storage.local.set({ [STORAGE_KEY]: plainData }, () => {
         resolve()
@@ -412,24 +450,12 @@ export async function saveSettings(settings: AppSettings, triggerOneDrive = true
       localStorage.setItem(STORAGE_KEY, JSON.stringify(plainData))
       resolve()
     }
-  }).then(async () => {
-    // If auto-sync is enabled and directory is bound, write backup asynchronously
-    if (triggerOneDrive && plainData.oneDrive?.autoSync && plainData.oneDrive?.hasDirectory) {
-      try {
-        const res = await writeBackupToOneDrive(plainData, plainData.oneDrive?.backupFileName)
-        if (res.success && res.timestamp) {
-          settings.oneDrive.lastSyncTime = res.timestamp
-          if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-            chrome.storage.local.set({ [STORAGE_KEY]: JSON.parse(JSON.stringify(settings)) })
-          } else {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-          }
-        }
-      } catch (err) {
-        console.warn('Auto sync to backup file failed:', err)
-      }
-    }
   })
+
+  // Debounced background auto-sync to avoid disk thrashing on rapid UI interactions (e.g. sliders)
+  if (triggerOneDrive && plainData.oneDrive?.autoSync && plainData.oneDrive?.hasDirectory) {
+    scheduleAutoSyncToOneDrive(plainData)
+  }
 }
 
 export async function updatePopupBlockerStats(delta: number = 1): Promise<PopupBlockerStats> {
@@ -481,19 +507,30 @@ export async function resetPopupBlockerStats(): Promise<void> {
   })
 }
 
-export function exportSettingsAsJSON(settings: AppSettings): void {
+export function exportSettingsAsJSON(settings: AppSettings): string {
   // 确保个人记事本数据划分独立清晰的顶层存储区域，与书签数据完全物理隔离
   const exportPayload: AppSettings = {
     ...settings,
     vaultNotes: Array.isArray(settings.vaultNotes) ? settings.vaultNotes : []
   }
+  const fileName = `mytabs_backup_${new Date().toISOString().slice(0, 10)}.json`
   const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
+
   const a = document.createElement('a')
   a.href = url
-  a.download = `mytabs_backup_${new Date().toISOString().slice(0, 10)}.json`
+  a.download = fileName
+  a.style.display = 'none'
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  document.body.removeChild(a)
+
+  // Delay revoking the ObjectURL so Chromium's download manager always completes reading the blob
+  setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 1500)
+
+  return fileName
 }
 
 export async function importSettingsFromJSON(file: File): Promise<AppSettings> {

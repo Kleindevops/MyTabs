@@ -102,6 +102,29 @@ function isSuspiciousUrl(url: string): boolean {
   return SUSPICIOUS_PATTERNS.some((pattern) => pattern.test(url))
 }
 
+let statsPersistTimer: ReturnType<typeof setTimeout> | null = null
+
+function schedulePersistPopupStats() {
+  if (statsPersistTimer) clearTimeout(statsPersistTimer)
+  statsPersistTimer = setTimeout(() => {
+    statsPersistTimer = null
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        chrome.storage.local.get([STORAGE_KEY], (res) => {
+          if (res?.[STORAGE_KEY]) {
+            const s = res[STORAGE_KEY]
+            if (!s.popupBlocker) {
+              s.popupBlocker = { ...cachedConfig }
+            }
+            s.popupBlocker.stats = { ...cachedConfig.stats }
+            chrome.storage.local.set({ [STORAGE_KEY]: s })
+          }
+        })
+      }
+    } catch {}
+  }, 500)
+}
+
 async function recordBlock(sourceTabId: number, targetUrl: string, isIncognito: boolean = false) {
   const today = new Date().toISOString().slice(0, 10)
   if (cachedConfig.stats.lastDate !== today) {
@@ -125,21 +148,8 @@ async function recordBlock(sourceTabId: number, targetUrl: string, isIncognito: 
     }
   } catch {}
 
-  // Save stats to storage silently with atomic patch (never overwrite bookmarks)
-  try {
-    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      chrome.storage.local.get([STORAGE_KEY], (res) => {
-        if (res?.[STORAGE_KEY]) {
-          const s = res[STORAGE_KEY]
-          if (!s.popupBlocker) {
-            s.popupBlocker = { ...cachedConfig }
-          }
-          s.popupBlocker.stats = { ...cachedConfig.stats }
-          chrome.storage.local.set({ [STORAGE_KEY]: s })
-        }
-      })
-    }
-  } catch {}
+  // Debounced atomic stats persistence to avoid storage thrashing on popup bursts
+  schedulePersistPopupStats()
 
   // Privacy protection: Under incognito, NEVER log or persist specific URLs to safeguard user privacy!
   if (isIncognito) {

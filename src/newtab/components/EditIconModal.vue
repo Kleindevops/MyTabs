@@ -158,7 +158,9 @@ import type { BookmarkItem } from '../../shared/types'
 import {
   extractHostname,
   findPresetForDomain,
-  getFaviconCandidates
+  getFaviconCandidates,
+  isCustomProtocolUrl,
+  findPresetAppForUrl
 } from '../../shared/favicon'
 
 const props = defineProps<{
@@ -201,6 +203,15 @@ onMounted(() => {
 function reFetchCandidates() {
   const url = props.bookmark.url
   if (!url) return
+
+  if (isCustomProtocolUrl(url)) {
+    const appPreset = findPresetAppForUrl(url)
+    candidates.value = appPreset ? [appPreset.icon] : []
+    if (!icon.value && appPreset) {
+      icon.value = appPreset.icon
+    }
+    return
+  }
 
   const list: string[] = []
   const hostname = extractHostname(url)

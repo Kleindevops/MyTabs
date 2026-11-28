@@ -97,34 +97,56 @@ export async function pickOneDriveDirectory(
 export async function getOneDriveDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
   try {
     const handle = await get<FileSystemDirectoryHandle>(ONEDRIVE_HANDLE_KEY)
-    if (!handle) return null
-
-    // Check if permission still valid
-    const status = await (handle as any).queryPermission({ mode: 'readwrite' })
-    if (status === 'granted') {
-      return handle
-    }
-    return handle // Return handle, may require user click to requestPermission
+    return handle || null
   } catch {
     return null
   }
 }
 
+export async function getOneDriveHandleStatus(): Promise<{
+  hasHandle: boolean
+  permission: 'granted' | 'prompt' | 'denied' | 'missing'
+  dirName?: string
+}> {
+  try {
+    const handle = await get<FileSystemDirectoryHandle>(ONEDRIVE_HANDLE_KEY)
+    if (!handle) {
+      return { hasHandle: false, permission: 'missing' }
+    }
+    const status = await (handle as any).queryPermission({ mode: 'readwrite' })
+    return {
+      hasHandle: true,
+      permission: status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'prompt',
+      dirName: handle.name
+    }
+  } catch {
+    return { hasHandle: false, permission: 'missing' }
+  }
+}
+
 export async function writeBackupToOneDrive(
   settings: AppSettings,
-  customFileName?: string
-): Promise<{ success: boolean; error?: string; timestamp?: number }> {
+  customFileName?: string,
+  allowInteractivePermission: boolean = true
+): Promise<{ success: boolean; error?: string; needsRebind?: boolean; timestamp?: number }> {
   try {
     const dirHandle = await getOneDriveDirectoryHandle()
     if (!dirHandle) {
-      return { success: false, error: '未授权同步与备份目录' }
+      return {
+        success: false,
+        needsRebind: true,
+        error: '当前浏览器未找到已授权的同步目录（可能是导入了配置或更换了环境），请先点击「选择存储文件夹」重新授权'
+      }
     }
 
     const status = await (dirHandle as any).queryPermission({ mode: 'readwrite' })
     if (status !== 'granted') {
+      if (!allowInteractivePermission) {
+        return { success: false, error: '后台自动同步等待目录写入授权' }
+      }
       const reqStatus = await (dirHandle as any).requestPermission({ mode: 'readwrite' })
       if (reqStatus !== 'granted') {
-        return { success: false, error: '未授予写入权限，请重新授权' }
+        return { success: false, error: '未授予写入权限，请重新点击授权或更换文件夹' }
       }
     }
 
@@ -133,12 +155,13 @@ export async function writeBackupToOneDrive(
     const writable = await fileHandle.createWritable()
 
     // Stamp current sync time into the payload so backups carry metadata
+    const timestamp = Date.now()
     const payload = {
       ...settings,
       vaultNotes: Array.isArray(settings.vaultNotes) ? settings.vaultNotes : [],
       oneDrive: {
         ...settings.oneDrive,
-        lastSyncTime: Date.now()
+        lastSyncTime: timestamp
       }
     }
 
@@ -146,20 +169,39 @@ export async function writeBackupToOneDrive(
     await writable.write(content)
     await writable.close()
 
-    const timestamp = Date.now()
     return { success: true, timestamp }
   } catch (err: any) {
-    return { success: false, error: err.message || '写入备份文件失败' }
+    const isNotFound = err?.name === 'NotFoundError'
+    const isNotAllowed = err?.name === 'NotAllowedError' || err?.name === 'SecurityError'
+    return {
+      success: false,
+      needsRebind: isNotFound || isNotAllowed,
+      error: isNotFound
+        ? '同步文件夹已被移动或删除，请重新选择文件夹'
+        : (err?.message || '写入备份文件失败')
+    }
   }
 }
 
 export async function readBackupFromOneDrive(
   customFileName?: string
-): Promise<{ success: boolean; data?: AppSettings; lastModified?: number; error?: string }> {
+): Promise<{ success: boolean; data?: AppSettings; lastModified?: number; needsRebind?: boolean; error?: string }> {
   try {
     const dirHandle = await getOneDriveDirectoryHandle()
     if (!dirHandle) {
-      return { success: false, error: '未授权同步与备份目录' }
+      return {
+        success: false,
+        needsRebind: true,
+        error: '当前浏览器未找到已授权的同步目录，请先点击「选择存储文件夹」'
+      }
+    }
+
+    const status = await (dirHandle as any).queryPermission({ mode: 'readwrite' })
+    if (status !== 'granted') {
+      const reqStatus = await (dirHandle as any).requestPermission({ mode: 'readwrite' })
+      if (reqStatus !== 'granted') {
+        return { success: false, error: '未授予目录读取权限，请重新授权' }
+      }
     }
 
     const effectiveName = getEffectiveFileName(customFileName)
@@ -174,7 +216,7 @@ export async function readBackupFromOneDrive(
       lastModified: fileInfo.lastModified
     }
   } catch (err: any) {
-    return { success: false, error: err.message || '读取备份文件失败' }
+    return { success: false, error: err?.message || '读取备份文件失败' }
   }
 }
 

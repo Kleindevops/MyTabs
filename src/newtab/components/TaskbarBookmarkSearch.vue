@@ -138,11 +138,11 @@
                 :style="bm.bgColor && bm.bgColor !== 'transparent' ? { backgroundColor: bm.bgColor } : { backgroundColor: 'rgba(255, 255, 255, 0.12)' }"
               >
                 <img
-                  v-if="bm.icon"
+                  v-if="bm.icon && !failedIconMap[bm.id]"
                   :src="bm.icon"
                   :alt="bm.title"
                   class="w-5 h-5 object-contain"
-                  @error="bm.icon = undefined"
+                  @error="failedIconMap[bm.id] = true"
                 />
                 <span v-else class="text-xs font-bold text-white uppercase font-mono">
                   {{ bm.title ? bm.title.slice(0, 1) : 'W' }}
@@ -257,6 +257,7 @@ const flyoutRef = ref<HTMLDivElement | null>(null)
 const searchTriggerBtnRef = ref<HTMLButtonElement | null>(null)
 const listContainerRef = ref<HTMLDivElement | null>(null)
 const itemRefs = ref<HTMLElement[]>([])
+const failedIconMap = ref<Record<string, boolean>>({})
 
 function setItemRef(el: any, index: number) {
   if (el) {

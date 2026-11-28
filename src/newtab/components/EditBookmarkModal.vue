@@ -139,6 +139,7 @@
 import { ref, computed, watch } from 'vue'
 import { Ban } from 'lucide-vue-next'
 import type { CategoryItem, BookmarkItem } from '../../shared/types'
+import { isCustomProtocolUrl } from '../../shared/favicon'
 
 const props = defineProps<{
   bookmark: BookmarkItem
@@ -198,10 +199,12 @@ const colors = [
 
 function handleSubmit() {
   let targetUrl = url.value.trim()
-  if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+  const isCustomProto = isCustomProtocolUrl(targetUrl)
+  if (!isCustomProto && !targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
     targetUrl = `https://${targetUrl}`
   }
 
+  const resolvedType: 'url' | 'app' = (props.bookmark.itemType === 'app' || isCustomProto) ? 'app' : 'url'
   const selectedCategory = props.categories.find(c => c.id === categoryId.value)
 
   emit('save', {
@@ -209,9 +212,10 @@ function handleSubmit() {
     title: title.value.trim(),
     url: targetUrl,
     categoryId: categoryId.value,
+    itemType: resolvedType,
     bgColor: bgColor.value,
     isPrivate: selectedCategory?.isPrivate || false,
-    openInIncognito: isCurrentCategoryPrivate.value || openInIncognito.value,
+    openInIncognito: resolvedType === 'app' ? false : (isCurrentCategoryPrivate.value || openInIncognito.value),
     isPinnedToTaskbar: props.bookmark.isPinnedToTaskbar,
     notes: notes.value.trim() ? notes.value.trim() : undefined
   })

@@ -623,6 +623,12 @@ export function guessBrandColor(url: string): string {
  * Suggest a readable clean title from a URL
  */
 export function suggestTitleFromUrl(url: string): string {
+  if (isCustomProtocolUrl(url)) {
+    const appPreset = findPresetAppForUrl(url)
+    if (appPreset) return appPreset.title
+    const scheme = url.trim().split(':')[0]
+    return scheme ? scheme.toUpperCase() : '本地应用'
+  }
   const hostname = extractHostname(url)
   if (!hostname) return ''
 
@@ -635,4 +641,174 @@ export function suggestTitleFromUrl(url: string): string {
   const main = parts.filter(p => p !== 'qq' && p !== 'com' && p !== 'cn')[0] || parts[0] || cleanHost
   if (!main || main === 'https' || main === 'http') return ''
   return main.charAt(0).toUpperCase() + main.slice(1)
+}
+
+export interface LocalAppPreset {
+  id: string
+  title: string
+  url: string
+  bgColor: string
+  icon: string
+  hint?: string
+}
+
+export const PRESET_LOCAL_APPS: LocalAppPreset[] = [
+  {
+    id: 'vscode',
+    title: 'VS Code',
+    url: 'vscode://',
+    bgColor: '#007ACC',
+    hint: 'Visual Studio Code',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <path fill="#ffffff" d="M72 14L34 48L18 35L11 40L25 50L11 60L18 65L34 52L72 86L88 79V21L72 14ZM72 34V66L48 50L72 34Z"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'weixin',
+    title: '微信桌面版',
+    url: 'weixin://',
+    bgColor: '#07C160',
+    hint: 'WeChat PC',
+    icon: PRESET_SITE_ICONS['weixin.qq.com'].icon
+  },
+  {
+    id: 'qq',
+    title: '腾讯 QQ',
+    url: 'tencent://message/',
+    bgColor: '#12B7F5',
+    hint: 'QQ 客户端',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <ellipse cx="50" cy="54" rx="24" ry="28" fill="#ffffff"/>
+        <circle cx="50" cy="34" r="18" fill="#12B7F5"/>
+        <ellipse cx="50" cy="36" rx="14" ry="12" fill="#ffffff"/>
+        <circle cx="44" cy="34" r="2.5" fill="#111827"/>
+        <circle cx="56" cy="34" r="2.5" fill="#111827"/>
+        <ellipse cx="50" cy="40" rx="6" ry="3" fill="#FFA500"/>
+        <path d="M29 48C22 52 20 62 24 67C28 70 32 64 33 58Z" fill="#ffffff"/>
+        <path d="M71 48C78 52 80 62 76 67C72 70 68 64 67 58Z" fill="#ffffff"/>
+        <ellipse cx="40" cy="82" rx="8" ry="4" fill="#FFA500"/>
+        <ellipse cx="60" cy="82" rx="8" ry="4" fill="#FFA500"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'dingtalk',
+    title: '钉钉',
+    url: 'dingtalk://',
+    bgColor: '#0089FF',
+    hint: 'DingTalk 客户端',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <path fill="#ffffff" d="M22 24C44 30 68 38 82 46C70 52 60 54 50 54L64 62L42 84L48 64L34 66C24 54 20 38 22 24Z"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'feishu',
+    title: '飞书桌面端',
+    url: 'feishu://',
+    bgColor: '#00D6B9',
+    hint: 'Feishu / Lark',
+    icon: PRESET_SITE_ICONS['feishu.cn'].icon
+  },
+  {
+    id: 'obsidian',
+    title: 'Obsidian',
+    url: 'obsidian://',
+    bgColor: '#7C3AED',
+    hint: 'Obsidian 笔记',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <polygon points="52,14 26,38 34,76 62,86 78,52" fill="#ffffff"/>
+        <polygon points="52,14 78,52 54,58" fill="#DDD6FE"/>
+        <polygon points="34,76 54,58 62,86" fill="#C4B5FD"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'steam',
+    title: 'Steam',
+    url: 'steam://open/main',
+    bgColor: '#171A21',
+    hint: 'Steam 游戏平台',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="42" fill="#171A21" stroke="#ffffff" stroke-width="5"/>
+        <circle cx="62" cy="38" r="13" fill="none" stroke="#ffffff" stroke-width="6"/>
+        <circle cx="62" cy="38" r="6" fill="#ffffff"/>
+        <circle cx="38" cy="64" r="10" fill="none" stroke="#ffffff" stroke-width="5"/>
+        <line x1="45" y1="57" x2="55" y2="47" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+        <line x1="12" y1="53" x2="36" y2="63" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'ms-settings',
+    title: 'Windows 设置',
+    url: 'ms-settings:',
+    bgColor: '#0078D4',
+    hint: '系统设置面板',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="8"/>
+        <path d="M50 18V26M50 74V82M18 50H26M74 50H82M27 27L33 33M67 67L73 73M73 27L67 33M33 67L27 73" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      </svg>
+    `)
+  },
+  {
+    id: 'calculator',
+    title: '计算器',
+    url: 'calculator:',
+    bgColor: '#1E293B',
+    hint: 'Windows 计算器',
+    icon: encodeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <rect x="24" y="16" width="52" height="68" rx="10" fill="none" stroke="#ffffff" stroke-width="6"/>
+        <rect x="34" y="26" width="32" height="14" rx="3" fill="#ffffff"/>
+        <circle cx="38" cy="52" r="4" fill="#ffffff"/>
+        <circle cx="50" cy="52" r="4" fill="#ffffff"/>
+        <circle cx="62" cy="52" r="4" fill="#ffffff"/>
+        <circle cx="38" cy="66" r="4" fill="#ffffff"/>
+        <circle cx="50" cy="66" r="4" fill="#ffffff"/>
+        <circle cx="62" cy="66" r="4" fill="#38BDF8"/>
+      </svg>
+    `)
+  }
+]
+
+/**
+ * 判断 URL 是否为非 HTTP/HTTPS 的本机协议/本地文件/快捷方式协议
+ * 如 vscode://, steam://, weixin://, obsidian://, ms-settings:, calculator:, file:/// 等
+ */
+export function isCustomProtocolUrl(url?: string): boolean {
+  if (!url) return false
+  const trimmed = url.trim()
+  if (/^https?:\/\//i.test(trimmed)) return false
+  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+}
+
+export function findPresetAppForUrl(url?: string): LocalAppPreset | null {
+  if (!url) return null
+  const lower = url.trim().toLowerCase()
+  const scheme = lower.split(':')[0]
+  return PRESET_LOCAL_APPS.find((app) => {
+    const appScheme = app.url.toLowerCase().split(':')[0]
+    return appScheme === scheme || lower.startsWith(app.url.toLowerCase())
+  }) || null
+}
+
+/**
+ * 统一打开书签或本机软件协议快捷方式
+ * 对自定义协议使用隐藏 <a> 标签触发，避免弹出空白残留标签页
+ */
+export function launchExternalProtocol(url: string): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
 }

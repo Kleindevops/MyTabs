@@ -26,16 +26,23 @@ export function unwrapMediaUrl(rawUrl: string): string {
   return rawUrl
 }
 
+const MAX_RESOURCES_PER_TAB = 100
+
 export function setupSniffer(): void {
-  // Listen to tab updates to track webpage titles for videos
+  // Unified tab update listener: clear on new navigation and sync titles
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status === 'loading' && changeInfo.url) {
+      tabResources.delete(tabId)
+      updateTabBadge(tabId, 0)
+    }
+
     if (tab.title) {
-      tabTitles.set(tabId, cleanTabTitle(tab.title))
-      // Retroactively attach title to existing resources of this tab
+      const cleaned = cleanTabTitle(tab.title)
+      tabTitles.set(tabId, cleaned)
       const list = tabResources.get(tabId)
       if (list) {
         for (const item of list) {
-          if (!item.title) item.title = cleanTabTitle(tab.title)
+          if (!item.title) item.title = cleaned
         }
       }
     }
@@ -60,6 +67,20 @@ export function setupSniffer(): void {
             contentLength = parseInt(h.value || '0', 10)
           }
         }
+      }
+
+      // Fast-path filter obvious non-media assets before URL parsing
+      if (
+        mime.includes('text/css') ||
+        mime.includes('javascript') ||
+        mime.includes('application/json') ||
+        mime.startsWith('font/') ||
+        mime.includes('woff')
+      ) {
+        return
+      }
+      if ((mime.includes('text/html') || mime.includes('text/plain')) && !details.url.includes('?')) {
+        return
       }
 
       // Automatically unwrap player wrappers (like DPlayer / CKPlayer iframe wrappers)
@@ -159,6 +180,15 @@ export function setupSniffer(): void {
       }
 
       list.unshift(resource)
+      // Cap per-tab list to prevent unbounded memory/CPU growth on chunk-heavy streams
+      if (list.length > MAX_RESOURCES_PER_TAB) {
+        const chunkIdx = list.findLastIndex((item) => item.isChunk)
+        if (chunkIdx !== -1) {
+          list.splice(chunkIdx, 1)
+        } else {
+          list.pop()
+        }
+      }
       tabResources.set(details.tabId, list)
 
       // Update badge count
@@ -168,17 +198,10 @@ export function setupSniffer(): void {
     ['responseHeaders']
   )
 
-  // Clear when tab is closed or navigated
+  // Clear when tab is closed
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabResources.delete(tabId)
     tabTitles.delete(tabId)
-  })
-
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === 'loading' && changeInfo.url) {
-      tabResources.delete(tabId)
-      updateTabBadge(tabId, 0)
-    }
   })
 }
 

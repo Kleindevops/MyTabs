@@ -2,38 +2,37 @@
 import { initImmersiveTranslation, togglePageBilingualTranslation, updateImmersiveConfig } from './immersive'
 
 // ==========================================
-// 1. Media Detection
+// 1. Media Detection (Deduplicated & Debounced)
 // ==========================================
-function scanDOMMedia() {
-  const videos = document.querySelectorAll<HTMLVideoElement>('video')
-  videos.forEach((video) => {
-    const src = video.currentSrc || video.src
-    if (src && !src.startsWith('blob:') && src.startsWith('http')) {
-      chrome.runtime.sendMessage({
-        type: 'DOM_MEDIA_DETECTED',
-        data: {
-          url: src,
-          type: 'video',
-          filename: document.title || '网页视频'
-        }
-      }).catch(() => {})
-    }
-  })
+const reportedMediaUrls = new Set<string>()
+let mediaScanTimer: number | null = null
 
-  const audios = document.querySelectorAll<HTMLAudioElement>('audio')
-  audios.forEach((audio) => {
-    const src = audio.currentSrc || audio.src
-    if (src && !src.startsWith('blob:') && src.startsWith('http')) {
-      chrome.runtime.sendMessage({
-        type: 'DOM_MEDIA_DETECTED',
-        data: {
-          url: src,
-          type: 'audio',
-          filename: document.title || '网页音频'
-        }
-      }).catch(() => {})
+function scanDOMMedia() {
+  const mediaEls = document.querySelectorAll<HTMLVideoElement | HTMLAudioElement>('video, audio')
+  mediaEls.forEach((el) => {
+    const src = el.currentSrc || el.src
+    if (!src || src.startsWith('blob:') || !src.startsWith('http') || reportedMediaUrls.has(src)) {
+      return
     }
+    if (reportedMediaUrls.size > 200) reportedMediaUrls.clear()
+    reportedMediaUrls.add(src)
+    chrome.runtime.sendMessage({
+      type: 'DOM_MEDIA_DETECTED',
+      data: {
+        url: src,
+        type: el.tagName.toLowerCase() === 'audio' ? 'audio' : 'video',
+        filename: document.title || (el.tagName.toLowerCase() === 'audio' ? '网页音频' : '网页视频')
+      }
+    }).catch(() => {})
   })
+}
+
+function scheduleMediaScan() {
+  if (mediaScanTimer) clearTimeout(mediaScanTimer)
+  mediaScanTimer = window.setTimeout(() => {
+    mediaScanTimer = null
+    scanDOMMedia()
+  }, 1000)
 }
 
 // ==========================================
@@ -200,36 +199,44 @@ function showBlockedToast(isIncognito?: boolean) {
   } catch {}
 }
 
+const checkedAnchors = new WeakSet<HTMLElement>()
+const checkedModals = new WeakSet<HTMLElement>()
+
+const AD_OVERLAY_KEYWORDS = [
+  'login-modal', 'login-overlay', 'app-download', 'guide-overlay',
+  'ad-modal', 'popup-ad', 'pop-overlay', 'backdrop-ad', 'wall-dialog'
+]
+
 function cleanClickjackingTraps() {
   if (!popupBlockerEnabled || !blockClickjacking || isCurrentSiteWhitelisted) return
 
   const viewportW = window.innerWidth
   const viewportH = window.innerHeight
 
-  const candidates = document.querySelectorAll<HTMLElement>('a, div')
+  // Only inspect <a> tags that could act as full-viewport transparent clickjacking traps
+  const candidates = document.querySelectorAll<HTMLAnchorElement>('a')
   candidates.forEach((el) => {
-    if (el.hasAttribute('data-mytabs-cleaned')) return
+    if (checkedAnchors.has(el)) return
+    checkedAnchors.add(el)
 
     const style = window.getComputedStyle(el)
     if (style.position !== 'fixed' && style.position !== 'absolute') return
 
-    const rect = el.getBoundingClientRect()
-    const coversWide = rect.width >= viewportW * 0.4 && rect.height >= viewportH * 0.4
-    if (!coversWide) return
-
     const zIndex = parseInt(style.zIndex, 10)
-    const isHighZ = !isNaN(zIndex) && zIndex >= 999
+    if (isNaN(zIndex) || zIndex < 999) return
+
     const isTransparent =
       style.opacity === '0' ||
       style.visibility === 'hidden' ||
       (style.backgroundColor && style.backgroundColor.includes('rgba') && style.backgroundColor.includes(', 0)'))
+    if (!isTransparent) return
 
-    if (isHighZ && isTransparent && el.tagName.toLowerCase() === 'a') {
-      el.setAttribute('data-mytabs-cleaned', 'true')
+    const rect = el.getBoundingClientRect()
+    if (rect.width >= viewportW * 0.4 && rect.height >= viewportH * 0.4) {
       el.remove()
       chrome.runtime.sendMessage({
         type: 'POPUP_INTERCEPTED_BY_CONTENT',
-        url: (el as HTMLAnchorElement).href || 'clickjack-transparent-overlay'
+        url: el.href || 'clickjack-transparent-overlay'
       }).catch(() => {})
     }
   })
@@ -238,17 +245,20 @@ function cleanClickjackingTraps() {
 function cleanInPageModals() {
   if (!popupBlockerEnabled || !blockModalOverlays || isCurrentSiteWhitelisted) return
 
-  const adOverlayKeywords = [
-    'login-modal', 'login-overlay', 'app-download', 'guide-overlay',
-    'ad-modal', 'popup-ad', 'pop-overlay', 'backdrop-ad', 'wall-dialog'
-  ]
-
   const fixedEls = document.querySelectorAll<HTMLElement>('div, section, aside')
   let cleanedAny = false
 
   fixedEls.forEach((el) => {
-    if (el.hasAttribute('data-mytabs-checked')) return
-    el.setAttribute('data-mytabs-checked', 'true')
+    if (checkedModals.has(el)) return
+    checkedModals.add(el)
+
+    // Cheap string check BEFORE expensive getComputedStyle / getBoundingClientRect reflows
+    const className = typeof el.className === 'string' ? el.className.toLowerCase() : ''
+    const id = (el.id || '').toLowerCase()
+    if (!className && !id) return
+
+    const combined = `${className} ${id}`
+    if (!AD_OVERLAY_KEYWORDS.some((kw) => combined.includes(kw))) return
 
     const style = window.getComputedStyle(el)
     if (style.position !== 'fixed') return
@@ -257,15 +267,7 @@ function cleanInPageModals() {
     if (isNaN(zIndex) || zIndex < 1000) return
 
     const rect = el.getBoundingClientRect()
-    const isFullScreen = rect.width >= window.innerWidth * 0.75 && rect.height >= window.innerHeight * 0.75
-    if (!isFullScreen) return
-
-    const className = (el.className || '').toString().toLowerCase()
-    const id = (el.id || '').toLowerCase()
-    const combined = `${className} ${id}`
-
-    const matchesKeyword = adOverlayKeywords.some((kw) => combined.includes(kw))
-    if (matchesKeyword) {
+    if (rect.width >= window.innerWidth * 0.75 && rect.height >= window.innerHeight * 0.75) {
       el.style.display = 'none'
       cleanedAny = true
       chrome.runtime.sendMessage({
@@ -283,6 +285,7 @@ function cleanInPageModals() {
 }
 
 function runBlockerCycle() {
+  if (!popupBlockerEnabled || isCurrentSiteWhitelisted) return
   cleanClickjackingTraps()
   cleanInPageModals()
 }
@@ -326,9 +329,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 })
 
-// Initialize scan, observer & immersive translator
+// Initialize DOM media scan & immersive translator (popup blocker runs once config is fetched)
 scanDOMMedia()
-runBlockerCycle()
 
 try {
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
@@ -349,12 +351,26 @@ try {
 } catch {}
 
 let debounceTimer: number | null = null
-const observer = new MutationObserver(() => {
-  scanDOMMedia()
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = window.setTimeout(() => {
-    runBlockerCycle()
-  }, 250)
+const observer = new MutationObserver((mutations) => {
+  // Fast-skip mutations that only affect MyTabs' own injected UI
+  let hasRelevantChange = false
+  for (let i = 0; i < mutations.length; i++) {
+    const target = mutations[i].target as HTMLElement | null
+    if (!target?.closest?.('[data-mytabs-ignore]')) {
+      hasRelevantChange = true
+      break
+    }
+  }
+  if (!hasRelevantChange) return
+
+  scheduleMediaScan()
+  if (popupBlockerEnabled && !isCurrentSiteWhitelisted) {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    debounceTimer = window.setTimeout(() => {
+      debounceTimer = null
+      runBlockerCycle()
+    }, 600)
+  }
 })
 
 observer.observe(document.documentElement, { childList: true, subtree: true })

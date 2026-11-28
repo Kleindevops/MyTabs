@@ -1,4 +1,5 @@
 import type { BookmarkItem } from './types'
+import { isCustomProtocolUrl } from './favicon'
 
 export interface UrlCheckResult {
   bookmarkId: string
@@ -33,6 +34,9 @@ export async function checkSingleUrl(
   }
 
   let targetUrl = url.trim()
+  if (isCustomProtocolUrl(targetUrl)) {
+    return { ok: true, statusCode: 0, statusText: '本地协议快捷方式 (跳过 HTTP 检测)' }
+  }
   if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
     targetUrl = 'https://' + targetUrl
   }
@@ -160,6 +164,9 @@ export async function checkUrlViaBackground(
 ): Promise<{ ok: boolean; statusCode: number; statusText?: string; reason?: string }> {
   if (abortSignal?.aborted) {
     return { ok: false, statusCode: 0, statusText: '已取消', reason: '已取消检查' }
+  }
+  if (isCustomProtocolUrl(url)) {
+    return { ok: true, statusCode: 0, statusText: '本地协议快捷方式 (跳过 HTTP 检测)' }
   }
 
   if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {

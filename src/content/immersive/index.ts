@@ -189,8 +189,8 @@ export function initImmersiveTranslation(config?: Partial<ImmersiveConfig>) {
   }
 
   const isGloballyEnabled = Boolean(activeConfig.enabled)
-  const isSelectionEnabled = Boolean(isGloballyEnabled && activeConfig.selectionTranslate)
-  const isTripleSpaceEnabled = Boolean(isGloballyEnabled && activeConfig.tripleSpaceTranslate)
+  const isSelectionEnabled = Boolean(isGloballyEnabled && activeConfig.selectionTranslate !== false)
+  const isTripleSpaceEnabled = Boolean(isGloballyEnabled && activeConfig.tripleSpaceTranslate !== false)
 
   const triggerMode = activeConfig.selectionTriggerMode || 'bubble'
   const adaptiveSize = activeConfig.selectionAdaptiveSize !== false
@@ -199,7 +199,7 @@ export function initImmersiveTranslation(config?: Partial<ImmersiveConfig>) {
   const grammarDefaultMode = activeConfig.grammarDisplayMode || 'syntax'
 
   initSelectionTranslator(isSelectionEnabled, activeConfig.targetLang, triggerMode, adaptiveSize, resizable, grammarHighlight, grammarDefaultMode)
-  initTripleSpaceTranslator(isTripleSpaceEnabled)
+  initTripleSpaceTranslator(isTripleSpaceEnabled, activeConfig.targetLang)
 
   // 3. 注册全局快捷键监听 (Alt + W)
   if (!isShortcutBound) {
@@ -230,7 +230,7 @@ export function updateImmersiveConfig(newConfig: Partial<ImmersiveConfig>) {
     updateTripleSpaceConfig(false)
   }
 
-  const isSelectionEnabled = Boolean(isGloballyEnabled && activeConfig.selectionTranslate)
+  const isSelectionEnabled = Boolean(isGloballyEnabled && activeConfig.selectionTranslate !== false)
   const triggerMode = activeConfig.selectionTriggerMode || 'bubble'
   const adaptiveSize = activeConfig.selectionAdaptiveSize !== false
   const resizable = activeConfig.selectionResizable !== false
@@ -238,7 +238,7 @@ export function updateImmersiveConfig(newConfig: Partial<ImmersiveConfig>) {
   const grammarDefaultMode = activeConfig.grammarDisplayMode || 'syntax'
   updateSelectionConfig(isSelectionEnabled, activeConfig.targetLang, triggerMode, adaptiveSize, resizable, grammarHighlight, grammarDefaultMode)
 
-  const isTripleSpaceEnabled = Boolean(isGloballyEnabled && activeConfig.tripleSpaceTranslate)
-  updateTripleSpaceConfig(isTripleSpaceEnabled)
+  const isTripleSpaceEnabled = Boolean(isGloballyEnabled && activeConfig.tripleSpaceTranslate !== false)
+  updateTripleSpaceConfig(isTripleSpaceEnabled, activeConfig.targetLang)
 }
 

@@ -5,6 +5,7 @@ export interface BookmarkItem {
   icon?: string
   bgColor?: string
   categoryId: string
+  itemType?: 'url' | 'app' // 'url' = 网页网址 (默认), 'app' = 本机软件/自定义协议快捷方式
   isPrivate?: boolean
   encryptedData?: string // Ciphertext if sensitive
   openInIncognito?: boolean // Open in private incognito window

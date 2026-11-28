@@ -148,7 +148,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { RotateCw, Loader2, Minus, Maximize2, GripHorizontal, Flame, X } from 'lucide-vue-next'
 
 defineEmits<{
@@ -191,6 +191,10 @@ onMounted(() => {
   initPosition()
   fetchHotNews()
   window.addEventListener('resize', handleWindowResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleWindowResize)
 })
 
 function initPosition() {

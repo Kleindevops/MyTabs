@@ -4,7 +4,7 @@
       <!-- 1. Header (Pinned at top) -->
       <div class="px-5 py-3.5 sm:px-6 sm:py-4 border-b border-white/10 flex items-center justify-between shrink-0">
         <h3 class="text-sm font-semibold text-white flex items-center space-x-2">
-          <span>添加常用网站</span>
+          <span>{{ itemType === 'app' ? '添加本机软件快捷图标' : '添加常用网站' }}</span>
         </h3>
         <button
           @click="$emit('cancel')"
@@ -17,6 +17,52 @@
 
       <!-- 2. Scrollable Form Body -->
       <form id="add-bookmark-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto px-5 py-4 sm:px-6 space-y-3.5 text-xs">
+        <!-- Type Switcher: Website URL vs Local App Shortcut -->
+        <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800">
+          <button
+            type="button"
+            @click="switchItemType('url')"
+            :class="[
+              'py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5',
+              itemType === 'url' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+            ]"
+          >
+            <span>🌐</span>
+            <span>网站网址</span>
+          </button>
+          <button
+            type="button"
+            @click="switchItemType('app')"
+            :class="[
+              'py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5',
+              itemType === 'app' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+            ]"
+          >
+            <span>💻</span>
+            <span>本机软件图标</span>
+          </button>
+        </div>
+
+        <!-- Local App Quick Presets & Sandbox Notice -->
+        <div v-if="itemType === 'app'" class="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/25 space-y-2">
+          <div class="text-[11px] text-sky-200 font-medium">一键选择常用本机软件（或下方自定义协议 + 上传软件图标）：</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="app in PRESET_LOCAL_APPS"
+              :key="app.id"
+              type="button"
+              @click="applyLocalAppPreset(app)"
+              class="px-2 py-1 rounded-lg bg-slate-900/80 hover:bg-sky-600/30 border border-white/10 hover:border-sky-400/50 text-[11px] text-slate-200 flex items-center gap-1.5 transition-all"
+            >
+              <img :src="app.icon" class="w-3.5 h-3.5 object-contain rounded-sm" />
+              <span>{{ app.title }}</span>
+            </button>
+          </div>
+          <div class="text-[10px] text-slate-400 leading-relaxed">
+            提示：受浏览器安全沙盒限制，扩展无法直接运行任意 <code class="text-sky-300">.exe</code> 路径，需使用软件的 URL 启动协议（如 <code class="text-sky-300">vscode://</code>、<code class="text-sky-300">weixin://</code>、<code class="text-sky-300">steam://</code>、<code class="text-sky-300">ms-settings:</code>），并可下方「本地上传图片」自定义任意软件图标。
+          </div>
+        </div>
+
         <!-- Live Preview Badge -->
         <div class="flex items-center space-x-3.5 p-3 rounded-2xl bg-white/5 border border-white/10">
           <div
@@ -46,27 +92,28 @@
             </span>
           </div>
           <div class="flex-1 min-w-0">
-            <div class="text-sm font-semibold text-white truncate">{{ title || '网站名称预览' }}</div>
-            <div class="text-xs text-slate-400 font-mono truncate">{{ url || 'https://example.com' }}</div>
+            <div class="text-sm font-semibold text-white truncate">{{ title || (itemType === 'app' ? '软件名称预览' : '网站名称预览') }}</div>
+            <div class="text-xs text-slate-400 font-mono truncate">{{ url || (itemType === 'app' ? 'vscode://' : 'https://example.com') }}</div>
             <div class="text-[10px] text-blue-400 mt-0.5">
-              {{ icon ? '已自动获取官方高清图标' : '输入网址自动获取图标' }}
+              {{ icon ? (itemType === 'app' ? '已配置软件图标' : '已自动获取官方高清图标') : (itemType === 'app' ? '可选择上方预设或上传本地软件图标' : '输入网址自动获取图标') }}
             </div>
           </div>
         </div>
 
         <div>
-          <label class="block text-slate-300 mb-1 font-medium">网址 URL</label>
+          <label class="block text-slate-300 mb-1 font-medium">{{ itemType === 'app' ? '软件启动协议 / 路径 (URL Scheme)' : '网址 URL' }}</label>
           <div class="relative">
             <input
               type="text"
               v-model="url"
               @input="onUrlInput"
               @blur="onUrlBlur"
-              placeholder="https://github.com"
+              :placeholder="itemType === 'app' ? '如: vscode:// 或 weixin:// 或 ms-settings:' : 'https://github.com'"
               required
               class="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono pr-20"
             />
             <button
+              v-if="itemType === 'url'"
               type="button"
               @click="fetchIconFromUrl"
               class="absolute right-1.5 top-1.5 px-2 py-1 rounded-lg bg-blue-600/30 hover:bg-blue-600/60 text-blue-300 text-[10px] transition-colors"
@@ -77,11 +124,11 @@
         </div>
 
         <div>
-          <label class="block text-slate-300 mb-1 font-medium">网站标题</label>
+          <label class="block text-slate-300 mb-1 font-medium">{{ itemType === 'app' ? '软件名称' : '网站标题' }}</label>
           <input
             type="text"
             v-model="title"
-            placeholder="如: GitHub"
+            :placeholder="itemType === 'app' ? '如: VS Code' : '如: GitHub'"
             required
             class="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
           />
@@ -213,7 +260,11 @@ import {
   getFaviconCandidates,
   guessBrandColor,
   suggestTitleFromUrl,
-  isSmallFavicon
+  isSmallFavicon,
+  PRESET_LOCAL_APPS,
+  isCustomProtocolUrl,
+  findPresetAppForUrl,
+  type LocalAppPreset
 } from '../../shared/favicon'
 
 const props = withDefaults(
@@ -233,9 +284,31 @@ const emit = defineEmits<{
 }>()
 
 const isSubmitting = ref(false)
+const itemType = ref<'url' | 'app'>('url')
 const title = ref('')
 const url = ref('https://')
 const icon = ref('')
+
+function switchItemType(nextType: 'url' | 'app') {
+  itemType.value = nextType
+  if (nextType === 'app') {
+    if (url.value.trim() === 'https://' || url.value.trim() === 'http://') {
+      url.value = ''
+    }
+  } else {
+    if (!url.value.trim()) {
+      url.value = 'https://'
+    }
+  }
+}
+
+function applyLocalAppPreset(app: LocalAppPreset) {
+  itemType.value = 'app'
+  title.value = app.title
+  url.value = app.url
+  icon.value = app.icon
+  bgColor.value = app.bgColor
+}
 const categoryId = ref(props.defaultCategoryId || props.categories[0]?.id || 'cat-common')
 const bgColor = ref('transparent')
 const openInIncognito = ref(false)
@@ -296,6 +369,18 @@ function onUrlBlur() {
 function fetchIconFromUrl() {
   const raw = url.value.trim()
   if (!raw || raw === 'https://' || raw === 'http://') return
+
+  if (isCustomProtocolUrl(raw)) {
+    itemType.value = 'app'
+    const appPreset = findPresetAppForUrl(raw)
+    if (appPreset) {
+      if (!icon.value) icon.value = appPreset.icon
+      if (!title.value.trim()) title.value = appPreset.title
+    } else if (!title.value.trim()) {
+      title.value = suggestTitleFromUrl(raw)
+    }
+    return
+  }
 
   const hostname = extractHostname(raw)
   if (!hostname || hostname.length < 3) return
@@ -368,10 +453,12 @@ function handleSubmit() {
   isSubmitting.value = true
 
   let targetUrl = url.value.trim()
-  if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+  const isCustomProto = isCustomProtocolUrl(targetUrl)
+  if (!isCustomProto && !targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
     targetUrl = `https://${targetUrl}`
   }
 
+  const resolvedType: 'url' | 'app' = (itemType.value === 'app' || isCustomProto) ? 'app' : 'url'
   const selectedCategory = props.categories.find(c => c.id === categoryId.value)
 
   emit('save', {
@@ -379,9 +466,10 @@ function handleSubmit() {
     url: targetUrl,
     icon: icon.value.trim() || undefined,
     categoryId: categoryId.value,
+    itemType: resolvedType,
     bgColor: bgColor.value,
     isPrivate: selectedCategory?.isPrivate || false,
-    openInIncognito: isCurrentCategoryPrivate.value || openInIncognito.value,
+    openInIncognito: resolvedType === 'app' ? false : (isCurrentCategoryPrivate.value || openInIncognito.value),
     isPinnedToTaskbar: !!props.defaultPinned,
     notes: notes.value.trim() ? notes.value.trim() : undefined
   })

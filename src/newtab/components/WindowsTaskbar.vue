@@ -198,15 +198,15 @@
               :class="[
                 !bm.bgColor || bm.bgColor === 'transparent'
                   ? (isSmallIcon(bm)
-                      ? 'bg-white/15 border border-white/20 backdrop-blur-md shadow-md hover:bg-white/25'
-                      : (bm.icon ? 'bg-transparent border border-transparent hover:bg-white/15' : 'bg-white/15 border border-white/20 backdrop-blur-md shadow-md')
+                      ? 'bg-white/15 border border-white/20 shadow-md hover:bg-white/25'
+                      : (bm.icon && !failedIconMap[bm.id] ? 'bg-transparent border border-transparent hover:bg-white/15' : 'bg-white/15 border border-white/20 shadow-md')
                     )
-                  : 'border border-white/20 backdrop-blur-md shadow-md'
+                  : 'border border-white/20 shadow-md'
               ]"
               :style="bm.bgColor && bm.bgColor !== 'transparent' ? { backgroundColor: bm.bgColor } : {}"
             >
               <img
-                v-if="bm.icon"
+                v-if="bm.icon && !failedIconMap[bm.id]"
                 :src="bm.icon"
                 :alt="bm.title"
                 :class="[
@@ -216,7 +216,7 @@
                     : 'w-7 h-7 sm:w-8 sm:h-8 rounded-md'
                 ]"
                 @load="handleIconLoaded(bm.id, $event)"
-                @error="bm.icon = undefined"
+                @error="failedIconMap[bm.id] = true"
               />
               <span v-else class="text-sm font-bold text-white drop-shadow-sm">
                 {{ bm.title ? bm.title.slice(0, 1).toUpperCase() : 'W' }}
@@ -315,7 +315,7 @@ import {
   Cloud, Sparkles, Settings, Folder, Lock, Pin, Activity, NotebookPen
 } from 'lucide-vue-next'
 import type { CategoryItem, BookmarkItem, AppSettings } from '../../shared/types'
-import { isSmallFavicon } from '../../shared/favicon'
+import { isSmallFavicon, isCustomProtocolUrl, launchExternalProtocol } from '../../shared/favicon'
 import TaskbarBookmarkSearch from './TaskbarBookmarkSearch.vue'
 
 const props = defineProps<{
@@ -361,6 +361,15 @@ function onLocateBookmark(bm: BookmarkItem) {
 }
 
 const smallIconMap = ref<Record<string, boolean>>({})
+const failedIconMap = ref<Record<string, boolean>>({})
+
+const privateCatIds = computed(() => {
+  return new Set(
+    (props.categories || [])
+      .filter(c => c.isPrivate || c.id === 'cat-vault')
+      .map(c => c.id)
+  )
+})
 
 function handleIconLoaded(id: string, ev: Event) {
   const img = ev.target as HTMLImageElement
@@ -457,7 +466,7 @@ const isCurrentVaultCategory = computed(() => {
 function isVaultBookmark(bm: BookmarkItem): boolean {
   if (bm.categoryId === 'cat-vault') return true
   if (bm.isPrivate) return true
-  if (props.categories?.find(c => c.id === bm.categoryId)?.isPrivate) return true
+  if (privateCatIds.value.has(bm.categoryId)) return true
   return false
 }
 
@@ -638,12 +647,16 @@ function onCategoryDrop(e: DragEvent, cat: CategoryItem) {
 function isPrivateBookmark(bm: BookmarkItem): boolean {
   if (bm.openInIncognito) return true
   if (bm.categoryId === 'cat-vault') return true
-  if (props.categories?.find(c => c.id === bm.categoryId)?.isPrivate) return true
+  if (privateCatIds.value.has(bm.categoryId)) return true
   return false
 }
 
 function openBookmark(bm: BookmarkItem) {
   if (!bm.url) return
+  if (isCustomProtocolUrl(bm.url)) {
+    launchExternalProtocol(bm.url)
+    return
+  }
   if (isPrivateBookmark(bm)) {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       chrome.runtime.sendMessage({ type: 'OPEN_INCOGNITO', url: bm.url }, (res) => {
