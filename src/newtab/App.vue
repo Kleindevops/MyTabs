@@ -227,6 +227,9 @@
       @toast="showToast"
       @lock-vault="handleLockVault"
     />
+
+    <!-- Global Lightweight Confirm & Prompt Dialog (Zero DOM / GPU when idle) -->
+    <GlobalDialog v-if="dialogState" />
   </div>
 </template>
 
@@ -247,6 +250,8 @@ import ChangePasswordModal from './components/ChangePasswordModal.vue'
 import AddBookmarkModal from './components/AddBookmarkModal.vue'
 import VaultUrlCheckModal from './components/VaultUrlCheckModal.vue'
 import VaultNotesModal from './components/VaultNotesModal.vue'
+import GlobalDialog from './components/GlobalDialog.vue'
+import { dialogState, showConfirm, showPrompt } from './utils/dialog'
 
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, STORAGE_KEY } from '../shared/storage'
 import { generateSalt, createVaultVerifier, verifyVaultPassword } from '../shared/crypto'
@@ -292,7 +297,8 @@ const hasActiveModal = computed(() => {
     showEditIconModal.value ||
     showEditBookmarkModal.value ||
     showUrlCheckerModal.value ||
-    showVaultNotes.value
+    showVaultNotes.value ||
+    !!dialogState.value
 })
 
 const contextMenuVisible = ref(false)
@@ -716,7 +722,13 @@ function handleClockDoubleClicked() {
 }
 
 async function handleClearVaultPassword() {
-  if (confirm('确定要清除个人空间密码吗？清除后下次双击时间可重新设置新密码。')) {
+  const ok = await showConfirm({
+    title: '清除个人空间密码',
+    message: '确定要清除个人空间密码吗？清除后下次双击时间可重新设置新密码。',
+    confirmText: '确认清除',
+    variant: 'warning'
+  })
+  if (ok) {
     settings.value.vaultVerifier = undefined
     settings.value.salt = undefined
     isVaultUnlocked.value = false
@@ -810,7 +822,7 @@ async function handleChangePassword(payload: { oldPwd: string; newPwd: string })
     }
     await saveSettings(settings.value)
     showChangePasswordModal.value = false
-    alert('个人空间密码已成功修改！')
+    showToast('个人空间密码已成功修改！')
   } else {
     changePasswordModalRef.value?.showError(result.error || '原密码错误，修改失败')
   }
@@ -845,8 +857,12 @@ function handleSaveVaultNotes(updatedNotes: VaultNoteItem[]) {
   saveSettings(settings.value)
 }
 
-function handleAddCategory() {
-  const name = prompt('请输入新分类名称：')
+async function handleAddCategory() {
+  const name = await showPrompt({
+    title: '新建分类',
+    placeholder: '请输入新分类名称...',
+    confirmText: '创建'
+  })
   if (!name?.trim()) return
 
   const currentCat = settings.value.categories?.find(c => c.id === activeCategoryId.value)
@@ -868,15 +884,15 @@ function handleAddCategory() {
   handleCategorySelect(newCat)
 }
 
-function handleDeleteCategory(cat: CategoryItem) {
+async function handleDeleteCategory(cat: CategoryItem) {
   if (cat.id === 'cat-vault') {
-    alert('个人空间为内置绝密加密暗门，不可删除。')
+    showToast('个人空间为内置加密暗门，不可删除。')
     return
   }
 
   const normalCategories = (settings.value.categories || []).filter(c => !c.isPrivate && c.id !== 'cat-vault')
   if (normalCategories.length <= 1 && !cat.isPrivate) {
-    alert('至少需要保留一个分类，无法删除最后一个常规分类。')
+    showToast('至少需要保留一个分类，无法删除最后一个常规分类。')
     return
   }
 
@@ -885,7 +901,13 @@ function handleDeleteCategory(cat: CategoryItem) {
     ? `确定要删除分类「${cat.name}」吗？\n该分类下的 ${relatedBookmarks.length} 个书签网址也将一并被删除。`
     : `确定要删除分类「${cat.name}」吗？`
 
-  if (!confirm(confirmMsg)) {
+  const ok = await showConfirm({
+    title: '删除分类',
+    message: confirmMsg,
+    confirmText: '确认删除',
+    variant: 'danger'
+  })
+  if (!ok) {
     return
   }
 
@@ -954,10 +976,16 @@ async function handleAddBookmarkSave(bmData: Omit<BookmarkItem, 'id'>) {
   }
 }
 
-function handleDeleteBookmark(id: string) {
+async function handleDeleteBookmark(id: string) {
   const bm = settings.value.bookmarks?.find(b => b.id === id)
   const title = bm?.title || '此书签'
-  if (!confirm(`确定删除书签 "${title}" 吗？`)) return
+  const ok = await showConfirm({
+    title: '删除书签',
+    message: `确定删除书签 "${title}" 吗？`,
+    confirmText: '删除',
+    variant: 'danger'
+  })
+  if (!ok) return
   settings.value.bookmarks = (settings.value.bookmarks || []).filter((b) => b.id !== id)
   saveSettings(settings.value)
 }

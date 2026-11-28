@@ -659,12 +659,17 @@ function openBookmark(bm: BookmarkItem) {
   }
   if (isPrivateBookmark(bm)) {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      chrome.runtime.sendMessage({ type: 'OPEN_INCOGNITO', url: bm.url }, (res) => {
+      chrome.runtime.sendMessage({ type: 'OPEN_INCOGNITO', url: bm.url }, async (res) => {
         if (res && res.isAllowed === false && !sessionStorage.getItem('mytabs_incognito_guide_shown')) {
           sessionStorage.setItem('mytabs_incognito_guide_shown', '1')
-          const go = confirm(
-            '💡【个人空间多标签页合并提示】\n\n为了让个人空间的所有网址能够【共用同一个隐藏/无痕浏览器窗口】（并在该窗口中打开多个标签页），需要您在 Chrome 扩展管理中开启一次「在无痕模式下启用」开关。\n\n开启后即可实现多标签自动合并共用窗口！\n\n是否立即前往扩展管理页面开启？'
-          )
+          const { showConfirm } = await import('../utils/dialog')
+          const go = await showConfirm({
+            title: '个人空间多标签页合并提示',
+            message: '为了让个人空间的所有网址能够【共用同一个隐藏/无痕浏览器窗口】（并在该窗口中打开多个标签页），需要您在 Chrome 扩展管理中开启一次「在无痕模式下启用」开关。\n\n开启后即可实现多标签自动合并共用窗口！是否立即前往扩展管理页面开启？',
+            confirmText: '前往开启',
+            cancelText: '暂不开启',
+            variant: 'info'
+          })
           if (go && chrome.tabs?.create) {
             chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id })
           }

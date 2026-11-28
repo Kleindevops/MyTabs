@@ -508,10 +508,17 @@ function togglePinCurrentNote() {
   emit('toast', activeNote.value.isPinned ? '已置顶该记事' : '已取消置顶')
 }
 
-function confirmDeleteCurrentNote() {
+async function confirmDeleteCurrentNote() {
   if (!activeNote.value) return
   const title = activeNote.value.title.trim() || '无标题记事'
-  if (!confirm(`确定要删除记事「${title}」吗？此操作不可逆。`)) return
+  const { showConfirm } = await import('../utils/dialog')
+  const ok = await showConfirm({
+    title: '删除私密记事',
+    message: `确定要删除记事「${title}」吗？此操作不可逆。`,
+    confirmText: '确认删除',
+    variant: 'danger'
+  })
+  if (!ok) return
 
   const targetId = activeNote.value.id
   localNotes.value = localNotes.value.filter(n => n.id !== targetId)

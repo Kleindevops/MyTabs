@@ -1861,7 +1861,7 @@
     <!-- Custom Modal: Existing OneDrive Backup Detected -->
     <div
       v-if="backupRestorePrompt"
-      class="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+      class="fixed inset-0 z-[60] bg-slate-950/75 flex items-center justify-center p-4"
       @click.self="handleBackupRestoreChoice(false)"
     >
       <div class="w-full max-w-md rounded-2xl modal-surface border border-white/15 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
@@ -1970,6 +1970,7 @@ import {
 } from '../../shared/storage'
 import { fetchBingDailyInfo, pinCurrentWallpaperService, resumeBingDailyService } from '../../shared/wallpaper'
 import type { AppSettings, PopupBlockerConfig, SearchEngine, ImmersiveTranslateConfig, SelectionTriggerMode } from '../../shared/types'
+import { showConfirm } from '../utils/dialog'
 
 const props = withDefaults(
   defineProps<{
@@ -2623,7 +2624,13 @@ async function handlePickOneDrive() {
 }
 
 async function handleUnbindOneDrive() {
-  if (!confirm('确定要解除当前同步文件夹的绑定吗？（不会删除您磁盘上的备份文件）')) return
+  const ok = await showConfirm({
+    title: '解除同步文件夹绑定',
+    message: '确定要解除当前同步文件夹的绑定吗？（不会删除您磁盘上的备份文件）',
+    confirmText: '确认解除',
+    variant: 'warning'
+  })
+  if (!ok) return
   await removeOneDriveBinding()
   oneDriveConfig.value.hasDirectory = false
   oneDriveConfig.value.directoryName = undefined
@@ -2684,7 +2691,13 @@ async function handleManualSyncToOneDrive(showFeedback = true) {
 
 async function handleRestoreFromOneDrive() {
   const fileName = getEffectiveFileName(oneDriveConfig.value.backupFileName)
-  if (!confirm(`从文件【${fileName}】同步恢复将覆盖当前的所有设置与书签，确定继续吗？`)) return
+  const ok = await showConfirm({
+    title: '从备份文件恢复',
+    message: `从文件【${fileName}】同步恢复将覆盖当前的所有设置与书签，确定继续吗？`,
+    confirmText: '确认恢复',
+    variant: 'warning'
+  })
+  if (!ok) return
   try {
     const res = await readBackupFromOneDrive(fileName)
     if (res.success && res.data) {
@@ -2766,9 +2779,9 @@ async function pinCurrentBingWallpaper() {
       bingCopyright.value = info.copyright
       todayBingUrl.value = info.url
     }
-  } catch (err) {
+  } catch (err: any) {
     console.warn('Failed to pin wallpaper:', err)
-    alert('固定壁纸失败，请重试')
+    emit('toast', '固定壁纸失败，请重试')
   } finally {
     isPinningBing.value = false
   }
@@ -2799,7 +2812,7 @@ async function handleWallpaperUpload(e: Event) {
     customImageUrl.value = ''
     await saveChanges()
   } catch (err) {
-    alert('壁纸图片读取失败，请检查文件格式')
+    emit('toast', '壁纸图片读取失败，请检查文件格式')
   } finally {
     isProcessingImage.value = false
     if (fileInputRef.value) fileInputRef.value.value = ''
@@ -2956,11 +2969,11 @@ function handleSaveEngine() {
   const name = engineForm.value.name.trim()
   let url = engineForm.value.url.trim()
   if (!name) {
-    alert('请输入搜索引擎名称')
+    emit('toast', '请输入搜索引擎名称')
     return
   }
   if (!url) {
-    alert('请输入搜索网址 (URL)')
+    emit('toast', '请输入搜索网址 (URL)')
     return
   }
 
@@ -3013,12 +3026,18 @@ function handleSaveEngine() {
   closeEngineForm()
 }
 
-function deleteEngine(engine: SearchEngine) {
+async function deleteEngine(engine: SearchEngine) {
   if (currentEngines.value.length <= 1) {
-    alert('至少需要保留一个搜索引擎')
+    emit('toast', '至少需要保留一个搜索引擎')
     return
   }
-  if (!confirm(`确定删除搜索引擎「${engine.name}」吗？`)) return
+  const ok = await showConfirm({
+    title: '删除搜索引擎',
+    message: `确定删除搜索引擎「${engine.name}」吗？`,
+    confirmText: '删除',
+    variant: 'danger'
+  })
+  if (!ok) return
 
   props.settings.searchEngines = currentEngines.value.filter(e => e.id !== engine.id)
   if (props.settings.defaultSearchEngineId === engine.id) {
@@ -3028,8 +3047,14 @@ function deleteEngine(engine: SearchEngine) {
   emit('toast', `已删除搜索引擎「${engine.name}」`)
 }
 
-function handleResetSearchEngines() {
-  if (!confirm('确定将搜索引擎恢复为系统出厂的 5 款预设引擎吗？（自定义添加的引擎将被清除）')) return
+async function handleResetSearchEngines() {
+  const ok = await showConfirm({
+    title: '恢复预设搜索引擎',
+    message: '确定将搜索引擎恢复为系统出厂的 5 款预设引擎吗？（自定义添加的引擎将被清除）',
+    confirmText: '确认恢复',
+    variant: 'warning'
+  })
+  if (!ok) return
   props.settings.searchEngines = JSON.parse(JSON.stringify(DEFAULT_SEARCH_ENGINES))
   props.settings.defaultSearchEngineId = 'bing'
   saveChanges()
