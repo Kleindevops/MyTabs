@@ -2428,14 +2428,35 @@ function formatTime(timestamp?: number) {
   return new Date(timestamp).toLocaleString('zh-CN', { hour12: false })
 }
 
-async function handlePickOneDrive() {
+async function applyRestoredBackup(
+  data: AppSettings,
+  fileName: string,
+  lastModified?: number,
+  successMessage = '已成功从备份文件同步恢复配置！'
+) {
+  data.oneDrive = {
+    ...data.oneDrive,
+    hasDirectory: true,
+    directoryName: oneDriveConfig.value.directoryName,
+    backupFileName: fileName,
+    lastSyncTime: lastModified || Date.now()
+  }
+  await saveSettings(data, false)
+  emit('update-settings', data)
+  await checkSyncStatus()
+  setBackupFeedback('success', successMessage)
+}
+
+type PickDirectoryOutcome = 'cancelled' | 'bound' | 'restored' | 'protected'
+
+async function pickAndBindOneDriveDirectory(): Promise<PickDirectoryOutcome> {
   const targetFile = oneDriveConfig.value.backupFileName || DEFAULT_BACKUP_FILENAME
   const res = await pickOneDriveDirectory(targetFile)
   if (!res.success) {
     if (res.error && res.error !== '用户取消了选择') {
       setBackupFeedback('error', res.error)
     }
-    return false
+    return 'cancelled'
   }
 
   const dirName = res.dirName || '已选文件夹'
@@ -2447,12 +2468,58 @@ async function handlePickOneDrive() {
   emit('update-settings', props.settings)
   await checkSyncStatus()
 
-  if (res.fileInfo?.exists && res.fileInfo.bookmarkCount !== undefined) {
-    setBackupFeedback('info', `已绑定目录【${dirName}】，检测到已有备份（${res.fileInfo.bookmarkCount} 个书签），可点击「从文件同步恢复」或「立即备份到文件」覆盖`)
-  } else {
-    setBackupFeedback('success', `已成功绑定同步文件夹【${dirName}】`)
+  if (res.fileInfo?.exists) {
+    const countInfo = res.fileInfo.bookmarkCount !== undefined
+      ? `包含 ${res.fileInfo.bookmarkCount} 个书签` + (res.fileInfo.vaultNoteCount ? `、${res.fileInfo.vaultNoteCount} 条个人笔记` : '')
+      : '包含历史配置数据'
+    const timeInfo = res.fileInfo.lastModified ? `\n最后修改时间：${formatTime(res.fileInfo.lastModified)}` : ''
+    const shouldRestore = confirm(
+      `在文件夹【${dirName}】中检测到已有备份文件【${res.fileInfo.fileName}】（${countInfo}）。${timeInfo}\n\n` +
+      `是否立即从该备份恢复数据？\n` +
+      `• 点击「确定」：立即恢复旧备份数据（推荐，防止丢失）\n` +
+      `• 点击「取消」：暂不恢复，并自动暂停「自动同步」以防止误覆盖旧备份`
+    )
+
+    if (shouldRestore) {
+      let restoredData = res.fileInfo.data
+      let restoredModified = res.fileInfo.lastModified
+      if (!restoredData || !restoredData.categories || !restoredData.bookmarks) {
+        const readRes = await readBackupFromOneDrive(targetFile)
+        if (!readRes.success || !readRes.data) {
+          setBackupFeedback('error', `恢复失败: ${readRes.error || '备份文件格式无效'}`)
+          return 'protected'
+        }
+        restoredData = readRes.data
+        restoredModified = readRes.lastModified
+      }
+
+      await applyRestoredBackup(
+        restoredData,
+        targetFile,
+        restoredModified,
+        `已绑定目录【${dirName}】并成功从【${res.fileInfo.fileName}】恢复数据！`
+      )
+      return 'restored'
+    }
+
+    // Pause auto-sync so subsequent local edits do not silently overwrite the existing backup
+    oneDriveConfig.value.autoSync = false
+    await saveSettings(props.settings, false)
+    emit('update-settings', props.settings)
+    await checkSyncStatus()
+    setBackupFeedback(
+      'info',
+      `已绑定目录【${dirName}】。为保护原有备份【${res.fileInfo.fileName}】，已自动暂停「自动同步」；如需恢复请点击「从文件同步恢复」，确定覆盖请手动点击「立即备份到文件」。`
+    )
+    return 'protected'
   }
-  return true
+
+  setBackupFeedback('success', `已成功绑定同步文件夹【${dirName}】`)
+  return 'bound'
+}
+
+async function handlePickOneDrive() {
+  await pickAndBindOneDriveDirectory()
 }
 
 async function handleUnbindOneDrive() {
@@ -2479,9 +2546,12 @@ async function handleManualSyncToOneDrive(showFeedback = true) {
 
   // If handle is missing or directory isn't bound yet, guide user to pick/authorize folder directly
   if (!oneDriveConfig.value.hasDirectory || oneDriveHandleMissing.value) {
-    const picked = await handlePickOneDrive()
-    if (!picked) {
+    const outcome = await pickAndBindOneDriveDirectory()
+    if (outcome === 'cancelled') {
       setBackupFeedback('error', '未授权备份文件夹；您也可以点击下方「导出 JSON 配置文件」直接备份')
+      return
+    }
+    if (outcome === 'restored' || outcome === 'protected') {
       return
     }
   }
@@ -2518,17 +2588,7 @@ async function handleRestoreFromOneDrive() {
   try {
     const res = await readBackupFromOneDrive(fileName)
     if (res.success && res.data) {
-      res.data.oneDrive = {
-        ...res.data.oneDrive,
-        hasDirectory: true,
-        directoryName: oneDriveConfig.value.directoryName,
-        backupFileName: fileName,
-        lastSyncTime: res.lastModified || Date.now()
-      }
-      await saveSettings(res.data, false)
-      emit('update-settings', res.data)
-      await checkSyncStatus()
-      setBackupFeedback('success', '已成功从备份文件同步恢复配置！')
+      await applyRestoredBackup(res.data, fileName, res.lastModified)
     } else {
       if (res.needsRebind) {
         oneDriveHandleMissing.value = true
