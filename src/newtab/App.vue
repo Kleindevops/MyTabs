@@ -37,7 +37,7 @@
       >
         <div class="flex items-center space-x-1.5 font-medium">
           <Lock class="w-3.5 h-3.5 text-amber-300" />
-          <span>绝密个人空间已解锁</span>
+          <span>个人空间已解锁</span>
         </div>
         <span class="w-1 h-1 rounded-full bg-amber-400/50"></span>
         <button

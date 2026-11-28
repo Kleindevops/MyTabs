@@ -1857,6 +1857,84 @@
         </div>
       </div>
     </div>
+
+    <!-- Custom Modal: Existing OneDrive Backup Detected -->
+    <div
+      v-if="backupRestorePrompt"
+      class="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="handleBackupRestoreChoice(false)"
+    >
+      <div class="w-full max-w-md rounded-2xl modal-surface border border-white/15 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+        <!-- Header -->
+        <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+              <FolderSync class="w-4 h-4 text-amber-300" />
+            </div>
+            <div>
+              <h3 class="text-sm font-semibold text-white">检测到已有备份文件</h3>
+              <p class="text-[11px] text-slate-400">请选择是否立即从该备份恢复数据</p>
+            </div>
+          </div>
+          <button
+            @click="handleBackupRestoreChoice(false)"
+            class="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+            title="暂不恢复"
+          >
+            <X class="w-4 h-4" />
+          </button>
+        </div>
+
+        <!-- Body -->
+        <div class="p-5 space-y-4 text-xs">
+          <div class="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-slate-400 shrink-0">同步目录</span>
+              <span class="text-slate-100 font-medium truncate">{{ backupRestorePrompt.dirName }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-slate-400 shrink-0">备份文件</span>
+              <span class="text-blue-300 font-mono truncate">{{ backupRestorePrompt.fileName }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-slate-400 shrink-0">数据概览</span>
+              <span class="text-emerald-300 font-medium text-right">{{ backupRestorePrompt.countInfo }}</span>
+            </div>
+            <div v-if="backupRestorePrompt.lastModifiedText" class="flex items-center justify-between gap-3">
+              <span class="text-slate-400 shrink-0">修改时间</span>
+              <span class="text-slate-300 font-mono">{{ backupRestorePrompt.lastModifiedText }}</span>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-[11px] leading-relaxed">
+            <div class="flex items-start gap-2 p-2.5 rounded-xl bg-blue-500/10 border border-blue-400/20 text-blue-200">
+              <CheckCircle2 class="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+              <span><strong class="text-white">立即恢复旧备份：</strong>使用文件中的数据恢复本地书签与设置（推荐，防止数据丢失）。</span>
+            </div>
+            <div class="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/20 text-amber-200/90">
+              <AlertCircle class="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span><strong class="text-amber-100">暂不恢复：</strong>保留当前本地数据，并自动暂停「自动同步」以防止误覆盖旧备份。</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-5 py-3.5 bg-slate-950/40 border-t border-white/10 flex items-center justify-end gap-2.5">
+          <button
+            @click="handleBackupRestoreChoice(false)"
+            class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+          >
+            暂不恢复，暂停自动同步
+          </button>
+          <button
+            @click="handleBackupRestoreChoice(true)"
+            class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 shadow-lg shadow-blue-600/25 transition-colors"
+          >
+            立即恢复旧备份
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -2449,6 +2527,29 @@ async function applyRestoredBackup(
 
 type PickDirectoryOutcome = 'cancelled' | 'bound' | 'restored' | 'protected'
 
+interface BackupRestorePromptState {
+  dirName: string
+  fileName: string
+  countInfo: string
+  lastModifiedText: string
+  resolve: (shouldRestore: boolean) => void
+}
+
+const backupRestorePrompt = ref<BackupRestorePromptState | null>(null)
+
+function askBackupRestoreChoice(info: Omit<BackupRestorePromptState, 'resolve'>): Promise<boolean> {
+  return new Promise((resolve) => {
+    backupRestorePrompt.value = { ...info, resolve }
+  })
+}
+
+function handleBackupRestoreChoice(shouldRestore: boolean) {
+  const current = backupRestorePrompt.value
+  if (!current) return
+  backupRestorePrompt.value = null
+  current.resolve(shouldRestore)
+}
+
 async function pickAndBindOneDriveDirectory(): Promise<PickDirectoryOutcome> {
   const targetFile = oneDriveConfig.value.backupFileName || DEFAULT_BACKUP_FILENAME
   const res = await pickOneDriveDirectory(targetFile)
@@ -2472,13 +2573,12 @@ async function pickAndBindOneDriveDirectory(): Promise<PickDirectoryOutcome> {
     const countInfo = res.fileInfo.bookmarkCount !== undefined
       ? `包含 ${res.fileInfo.bookmarkCount} 个书签` + (res.fileInfo.vaultNoteCount ? `、${res.fileInfo.vaultNoteCount} 条个人笔记` : '')
       : '包含历史配置数据'
-    const timeInfo = res.fileInfo.lastModified ? `\n最后修改时间：${formatTime(res.fileInfo.lastModified)}` : ''
-    const shouldRestore = confirm(
-      `在文件夹【${dirName}】中检测到已有备份文件【${res.fileInfo.fileName}】（${countInfo}）。${timeInfo}\n\n` +
-      `是否立即从该备份恢复数据？\n` +
-      `• 点击「确定」：立即恢复旧备份数据（推荐，防止丢失）\n` +
-      `• 点击「取消」：暂不恢复，并自动暂停「自动同步」以防止误覆盖旧备份`
-    )
+    const shouldRestore = await askBackupRestoreChoice({
+      dirName,
+      fileName: res.fileInfo.fileName,
+      countInfo,
+      lastModifiedText: res.fileInfo.lastModified ? formatTime(res.fileInfo.lastModified) : ''
+    })
 
     if (shouldRestore) {
       let restoredData = res.fileInfo.data
