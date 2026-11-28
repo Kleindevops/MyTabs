@@ -31,8 +31,48 @@ setInterval(() => {
   }
 }, 15000)
 
+async function syncDnrRules(config: PopupBlockerConfig): Promise<void> {
+  try {
+    if (!chrome.declarativeNetRequest) return
+    const shouldEnable = !!(config.enabled && config.blockNewTabPopups)
+    await chrome.declarativeNetRequest.updateEnabledRulesets({
+      enableRulesetIds: shouldEnable ? ['popup_blocker_rules'] : [],
+      disableRulesetIds: shouldEnable ? [] : ['popup_blocker_rules']
+    })
+
+    // Sync whitelist domains as dynamic allowAllRequests rules (IDs 1000..1999)
+    const existingRules = await chrome.declarativeNetRequest.getDynamicRules()
+    const removeRuleIds = existingRules
+      .filter((r) => r.id >= 1000 && r.id < 2000)
+      .map((r) => r.id)
+
+    const addRules: chrome.declarativeNetRequest.Rule[] = (config.whitelist || [])
+      .map((d) => d.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 100)
+      .map((domain, idx) => ({
+        id: 1000 + idx,
+        priority: 100,
+        action: { type: chrome.declarativeNetRequest.RuleActionType.ALLOW_ALL_REQUESTS },
+        condition: {
+          initiatorDomains: [domain],
+          resourceTypes: [
+            chrome.declarativeNetRequest.ResourceType.MAIN_FRAME,
+            chrome.declarativeNetRequest.ResourceType.SUB_FRAME
+          ]
+        }
+      }))
+
+    await chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds,
+      addRules
+    })
+  } catch {}
+}
+
 export function updatePopupBlockerConfig(config: PopupBlockerConfig): void {
   cachedConfig = config || { ...DEFAULT_POPUP_BLOCKER }
+  syncDnrRules(cachedConfig)
 }
 
 export function getPopupBlockerConfig(): PopupBlockerConfig {
@@ -94,7 +134,11 @@ const SUSPICIOUS_PATTERNS = [
   /\/pop-?up\//i,
   /\/pop-?under\//i,
   /\/click-?tracker\//i,
-  /\/affiliate-?redirect/i
+  /\/affiliate-?redirect/i,
+  /douytmvbf/i,
+  /\/addons\/s\/wd\/link\.php/i,
+  /\/link\.php\?.*(?:go=|url=)/i,
+  /\/(?:go|jump|out)\.php\?.*(?:url|target|to)=/i
 ]
 
 function isSuspiciousUrl(url: string): boolean {
@@ -165,6 +209,7 @@ export function setupPopupBlocker(): void {
     if (settings?.popupBlocker) {
       cachedConfig = settings.popupBlocker
     }
+    syncDnrRules(cachedConfig)
   })
 
   // Keep cached configuration in sync with local storage
@@ -173,6 +218,7 @@ export function setupPopupBlocker(): void {
       const newSettings = changes.mytabs_app_settings.newValue
       if (newSettings.popupBlocker) {
         cachedConfig = newSettings.popupBlocker
+        syncDnrRules(cachedConfig)
       }
     }
   })

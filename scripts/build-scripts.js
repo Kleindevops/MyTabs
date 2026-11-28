@@ -21,7 +21,7 @@ async function buildAll() {
   })
   console.log('✓ Background service worker built.')
 
-  // 2. Build Content Script (IIFE format for webpage execution)
+  // 2. Build Content Scripts (IIFE format for webpage execution)
   await esbuild.build({
     entryPoints: ['src/content/index.ts'],
     bundle: true,
@@ -31,7 +31,16 @@ async function buildAll() {
     sourcemap: isDev,
     minify: !isDev,
   })
-  console.log('✓ Content script built.')
+  await esbuild.build({
+    entryPoints: ['src/content/popup-guard.ts'],
+    bundle: true,
+    outfile: 'dist/popup-guard.js',
+    format: 'iife',
+    target: 'chrome110',
+    sourcemap: isDev,
+    minify: !isDev,
+  })
+  console.log('✓ Content scripts built.')
 
   // 3. Copy manifest.json
   copyFileSync('manifest.json', 'dist/manifest.json')

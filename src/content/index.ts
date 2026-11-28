@@ -62,10 +62,26 @@ function extractReadablePageText(): string {
 // 3. Smart Popup & In-Page Overlay Blocker
 // ==========================================
 let popupBlockerEnabled = true
+let blockNewTabPopups = true
 let blockModalOverlays = true
 let blockClickjacking = true
 let restoreScroll = true
 let isCurrentSiteWhitelisted = false
+
+function syncPopupGuardConfig() {
+  try {
+    window.dispatchEvent(
+      new CustomEvent('mytabs_popup_config', {
+        detail: {
+          enabled: popupBlockerEnabled,
+          blockNewTabPopups,
+          blockClickjacking,
+          isWhitelisted: isCurrentSiteWhitelisted
+        }
+      })
+    )
+  } catch {}
+}
 
 function checkHostnameWhitelisted(whitelist: string[]): boolean {
   try {
@@ -77,49 +93,6 @@ function checkHostnameWhitelisted(whitelist: string[]): boolean {
   } catch {
     return false
   }
-}
-
-function injectWindowOpenHook() {
-  if (!popupBlockerEnabled || isCurrentSiteWhitelisted) return
-  try {
-    const script = document.createElement('script')
-    script.setAttribute('data-mytabs', 'guard')
-    script.textContent = `
-      (function() {
-        if (window.__mytabs_open_guarded) return;
-        window.__mytabs_open_guarded = true;
-        const _origOpen = window.open;
-        let _lastOpen = 0;
-        const _suspiciousPatterns = [
-          /popads/i, /popcash/i, /adsterra/i, /exoclick/i, /trafficjunky/i,
-          /propellerads/i, /trafficstars/i, /juicyads/i, /bet365/i, /1xbet/i,
-          /popunder/i, /[?&](pop|popunder|ad_id|aff_id|click_id)=/i
-        ];
-
-        window.open = function(url, target, features) {
-          const now = Date.now();
-          const urlStr = String(url || '');
-          const isKnownAd = urlStr && _suspiciousPatterns.some(p => p.test(urlStr));
-
-          if (isKnownAd) {
-            console.warn('[MyTabs 弹窗拦截] 阻止恶意广告网址外弹:', urlStr);
-            window.dispatchEvent(new CustomEvent('mytabs_blocked_popup', { detail: { url: urlStr } }));
-            return null;
-          }
-
-          if (now - _lastOpen < 1200) {
-            console.warn('[MyTabs 弹窗拦截] 阻止高频恶意弹窗炸弹:', urlStr);
-            window.dispatchEvent(new CustomEvent('mytabs_blocked_popup', { detail: { url: urlStr } }));
-            return null;
-          }
-          _lastOpen = now;
-          return _origOpen.apply(this, arguments);
-        };
-      })();
-    `
-    ;(document.head || document.documentElement).appendChild(script)
-    script.remove()
-  } catch {}
 }
 
 window.addEventListener('mytabs_blocked_popup', (e: any) => {
@@ -278,7 +251,17 @@ function cleanInPageModals() {
     }
   })
 
-  // Restore scrollbars if blocked by in-page modal
+  // Also remove hidden 0x0 ad/tracking iframes & max-z-index fixed ad fragments (e.g. douytmvbf)
+  document.querySelectorAll<HTMLIFrameElement>('iframe').forEach((iframe) => {
+    if (checkedModals.has(iframe)) return
+    checkedModals.add(iframe)
+    const src = iframe.getAttribute('src') || ''
+    if (/\/addons\/s\/wd\/link\.php|\/link\.php\?/i.test(src)) {
+      iframe.remove()
+      cleanedAny = true
+    }
+  })
+
   if (restoreScroll && cleanedAny) {
     document.body.style.setProperty('overflow', 'auto', 'important')
     document.documentElement.style.setProperty('overflow', 'auto', 'important')
@@ -296,12 +279,13 @@ try {
   chrome.runtime.sendMessage({ type: 'GET_POPUP_BLOCKER_CONFIG' }, (response) => {
     if (response?.config) {
       popupBlockerEnabled = response.config.enabled
+      blockNewTabPopups = response.config.blockNewTabPopups !== false
       blockModalOverlays = response.config.blockModalOverlays
       blockClickjacking = response.config.blockClickjacking
       restoreScroll = response.config.restoreScroll
       isCurrentSiteWhitelisted = checkHostnameWhitelisted(response.config.whitelist)
+      syncPopupGuardConfig()
       if (popupBlockerEnabled && !isCurrentSiteWhitelisted) {
-        injectWindowOpenHook()
         runBlockerCycle()
       }
     }
@@ -315,12 +299,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     if (newSettings.popupBlocker) {
       const config = newSettings.popupBlocker
       popupBlockerEnabled = config.enabled
+      blockNewTabPopups = config.blockNewTabPopups !== false
       blockModalOverlays = config.blockModalOverlays
       blockClickjacking = config.blockClickjacking
       restoreScroll = config.restoreScroll
       isCurrentSiteWhitelisted = checkHostnameWhitelisted(config.whitelist)
+      syncPopupGuardConfig()
       if (popupBlockerEnabled && !isCurrentSiteWhitelisted) {
-        injectWindowOpenHook()
         runBlockerCycle()
       }
     }

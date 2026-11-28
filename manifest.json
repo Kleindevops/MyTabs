@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MyTabs - 极简智能新标签页与多功能工作台",
-  "version": "1.0.59",
+  "version": "1.0.60",
   "description": "集美观新标签页、资源嗅探、AI侧边栏辅助、分类网址管理、防痕浏览与OneDrive本地备份于一体的高效浏览器扩展。",
   "permissions": [
     "storage",
@@ -11,6 +11,7 @@
     "activeTab",
     "scripting",
     "webRequest",
+    "declarativeNetRequest",
     "downloads",
     "history",
     "tabs",
@@ -19,6 +20,15 @@
     "notifications",
     "alarms"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "popup_blocker_rules",
+        "enabled": true,
+        "path": "rules/popup-rules.json"
+      }
+    ]
+  },
   "incognito": "spanning",
   "host_permissions": [
     "<all_urls>"
@@ -44,6 +54,18 @@
     "default_path": "sidepanel.html"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "popup-guard.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "<all_urls>"
