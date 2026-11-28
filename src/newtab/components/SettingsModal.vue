@@ -36,7 +36,10 @@
         </div>
 
         <!-- Right Content Body -->
-        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+        <div
+          class="flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 bg-[#0f172a]"
+          style="contain: layout paint;"
+        >
                     <!-- 1. 功能管理与开关总览 (用户最容易找到的核心控制面板) -->
           <div v-if="activeTab === 'features'" class="space-y-4">
             <div>
@@ -258,7 +261,7 @@
               <div
                 v-for="item in filteredGuides"
                 :key="item.id"
-                class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5 transition-all hover:border-slate-700/80 shadow-md"
+                class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3.5 transition-colors hover:border-slate-700/80"
               >
                 <!-- Card Header -->
                 <div class="flex items-start justify-between gap-3">

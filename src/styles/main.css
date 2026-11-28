@@ -25,9 +25,9 @@
     box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.35);
   }
 
-  /* High-performance modal surface: deep dark acrylic without expensive full-screen blur re-sampling */
+  /* High-performance modal surface: opaque deep slate to avoid re-compositing underlying backdrop-blur layers on scroll */
   .modal-surface {
-    background: rgba(15, 23, 42, 0.96);
+    background: #0f172a;
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
   }
