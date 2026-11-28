@@ -37,6 +37,7 @@ function withTimeout<T>(
 }
 
 let activeWritePromise: Promise<void> | null = null
+let cachedDirHandle: FileSystemDirectoryHandle | null = null
 
 export function getEffectiveFileName(fileName?: string): string {
   const name = fileName?.trim()
@@ -117,6 +118,7 @@ export async function pickOneDriveDirectory(
       }
     }
 
+    cachedDirHandle = dirHandle
     await set(ONEDRIVE_HANDLE_KEY, dirHandle)
 
     // Inspect if backup file exists in the directory
@@ -133,8 +135,14 @@ export async function pickOneDriveDirectory(
 }
 
 export async function getOneDriveDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
+  if (cachedDirHandle) return cachedDirHandle
   try {
-    const handle = await get<FileSystemDirectoryHandle>(ONEDRIVE_HANDLE_KEY)
+    const handle = await withTimeout(
+      get<FileSystemDirectoryHandle>(ONEDRIVE_HANDLE_KEY),
+      4000,
+      '读取本地目录句柄超时'
+    )
+    if (handle) cachedDirHandle = handle
     return handle || null
   } catch {
     return null
@@ -147,11 +155,15 @@ export async function getOneDriveHandleStatus(): Promise<{
   dirName?: string
 }> {
   try {
-    const handle = await get<FileSystemDirectoryHandle>(ONEDRIVE_HANDLE_KEY)
+    const handle = await getOneDriveDirectoryHandle()
     if (!handle) {
       return { hasHandle: false, permission: 'missing' }
     }
-    const status = await (handle as any).queryPermission({ mode: 'readwrite' })
+    const status = await withTimeout(
+      (handle as any).queryPermission({ mode: 'readwrite' }) as Promise<PermissionState>,
+      3000,
+      '检查目录权限超时'
+    )
     return {
       hasHandle: true,
       permission: status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'prompt',
@@ -200,12 +212,32 @@ export async function writeBackupToOneDrive(
       }
     }
 
-    const status = await withTimeout(
-      (dirHandle as any).queryPermission({ mode: 'readwrite' }) as Promise<PermissionState>,
-      5000,
-      '检查目录写入权限超时'
-    )
-    if (status !== 'granted') {
+    let status: PermissionState | 'timeout' = 'prompt'
+    try {
+      status = await withTimeout(
+        (dirHandle as any).queryPermission({ mode: 'readwrite' }) as Promise<PermissionState>,
+        3000,
+        '检查目录写入权限超时',
+        'PERMISSION_TIMEOUT'
+      )
+    } catch (permErr: any) {
+      if (permErr instanceof OperationTimeoutError && permErr.code === 'PERMISSION_TIMEOUT') {
+        status = 'timeout'
+      } else {
+        throw permErr
+      }
+    }
+
+    if (status === 'timeout') {
+      if (!allowInteractivePermission) {
+        return {
+          success: false,
+          needsRebind: true,
+          error: '目录权限检查超时，请点击「重新授权目录」'
+        }
+      }
+      // Fall through to attempt direct file write; if browser blocks or times out, catch will trigger needsRebind
+    } else if (status !== 'granted') {
       if (!allowInteractivePermission) {
         return { success: false, error: '后台自动同步等待目录写入授权' }
       }
@@ -337,5 +369,6 @@ export async function checkExternalUpdate(
 }
 
 export async function removeOneDriveBinding(): Promise<void> {
+  cachedDirHandle = null
   await del(ONEDRIVE_HANDLE_KEY)
 }
