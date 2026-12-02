@@ -39,6 +39,17 @@
           <Lock class="w-3.5 h-3.5 text-amber-300" />
           <span>{{ settings.vaultVerifier ? '个人空间已解锁' : '个人空间（未设密码）' }}</span>
         </div>
+        <template v-if="(settings.showVaultCountdown !== false) && vaultRemainingSeconds > 0">
+          <span class="w-1 h-1 rounded-full bg-amber-400/50"></span>
+          <div
+            class="flex items-center space-x-1 font-mono tabular-nums px-2 py-0.5 rounded-lg border transition-colors"
+            :class="vaultRemainingSeconds <= 30 ? 'text-rose-300 border-rose-400/40 bg-rose-500/15' : 'text-amber-200/95 border-amber-400/25 bg-amber-500/15'"
+            title="距离自动锁定剩余时间"
+          >
+            <Clock class="w-3 h-3 shrink-0" />
+            <span>{{ formattedVaultCountdown }}</span>
+          </div>
+        </template>
         <template v-if="!settings.vaultVerifier">
           <span class="w-1 h-1 rounded-full bg-amber-400/50"></span>
           <button
@@ -246,7 +257,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
-import { FolderInput, CheckCircle2, Lock, NotebookPen, ShieldAlert } from 'lucide-vue-next'
+import { FolderInput, CheckCircle2, Lock, NotebookPen, ShieldAlert, Clock } from 'lucide-vue-next'
 import ClockWidget from './components/ClockWidget.vue'
 import HotNewsWidget from './components/HotNewsWidget.vue'
 import SearchBar from './components/SearchBar.vue'
@@ -637,6 +648,21 @@ function handleBookmarkReorder(payload: { fromId: string; toId: string }) {
 }
 
 let vaultAutoLockTimer: number | null = null
+let vaultLockDeadline = 0
+const vaultRemainingSeconds = ref<number>(0)
+
+const formattedVaultCountdown = computed(() => {
+  const total = vaultRemainingSeconds.value
+  if (total <= 0) return ''
+  const hours = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (hours > 0) {
+    return `${hours}:${pad(mins)}:${pad(secs)}`
+  }
+  return `${pad(mins)}:${pad(secs)}`
+})
 
 function startVaultAutoLockTimer() {
   stopVaultAutoLockTimer()
@@ -645,18 +671,32 @@ function startVaultAutoLockTimer() {
     return
   }
 
-  vaultAutoLockTimer = window.setTimeout(() => {
-    vaultAutoLockTimer = null
-    handleLockVault()
-  }, minutes * 60 * 1000)
+  vaultLockDeadline = Date.now() + minutes * 60 * 1000
+  vaultRemainingSeconds.value = minutes * 60
+
+  vaultAutoLockTimer = window.setInterval(() => {
+    const remaining = Math.max(0, Math.ceil((vaultLockDeadline - Date.now()) / 1000))
+    vaultRemainingSeconds.value = remaining
+    if (remaining <= 0) {
+      handleLockVault()
+    }
+  }, 1000)
 }
 
 function stopVaultAutoLockTimer() {
-  if (vaultAutoLockTimer) {
-    clearTimeout(vaultAutoLockTimer)
+  if (vaultAutoLockTimer !== null) {
+    clearInterval(vaultAutoLockTimer)
     vaultAutoLockTimer = null
   }
+  vaultLockDeadline = 0
+  vaultRemainingSeconds.value = 0
 }
+
+watch(() => settings.value?.vaultAutoLockMinutes, () => {
+  if (isVaultUnlocked.value) {
+    startVaultAutoLockTimer()
+  }
+})
 
 onUnmounted(() => {
   stopVaultAutoLockTimer()

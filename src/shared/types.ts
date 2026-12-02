@@ -178,6 +178,7 @@ export interface AppSettings {
   salt?: string // PBKDF2 salt for private vault
   vaultVerifier?: string // Encrypted test string to verify unlock password
   vaultAutoLockMinutes?: number // 个人空间解开后再次自动锁上的时间限制 (分钟，0为不自动上锁)
+  showVaultCountdown?: boolean // 是否在个人空间显示自动锁定倒计时 (默认开启)
   enableVaultUrlChecker?: boolean // 是否在个人空间底部显示网址可用性检查工具
   vaultNotes?: VaultNoteItem[] // 个人空间专属私密记事本独立存储区 (备份文件独立划分区域)
   pet?: PetConfig

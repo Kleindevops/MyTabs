@@ -1428,6 +1428,27 @@
                   <span class="text-slate-400">分钟 (0 = 仅关闭页面时锁定)</span>
                 </div>
               </div>
+
+              <!-- Show/Hide Countdown Toggle (仅在个人空间设置中可见，默认开启) -->
+              <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between">
+                <div>
+                  <div class="font-medium text-slate-200">显示自动锁定倒计时</div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">
+                    开启后在个人空间顶部状态栏实时显示距离自动锁定的剩余时间。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  @click="toggleVaultCountdown"
+                  class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none"
+                  :class="settings.showVaultCountdown !== false ? 'bg-amber-500' : 'bg-slate-700'"
+                >
+                  <span
+                    class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                    :class="settings.showVaultCountdown !== false ? 'translate-x-5' : 'translate-x-0'"
+                  />
+                </button>
+              </div>
             </div>
 
             <!-- Vault URL Health Checker Tool Setting -->
@@ -2164,6 +2185,13 @@ function toggleVaultUrlChecker() {
   props.settings.enableVaultUrlChecker = !props.settings.enableVaultUrlChecker
   saveChanges()
   emit('toast', props.settings.enableVaultUrlChecker ? '已启用网址可用性检查功能' : '已停用网址可用性检查功能')
+}
+
+function toggleVaultCountdown() {
+  const nextVal = !(props.settings.showVaultCountdown !== false)
+  props.settings.showVaultCountdown = nextVal
+  saveChanges()
+  emit('toast', nextVal ? '已开启个人空间倒计时显示' : '已隐藏个人空间倒计时')
 }
 
 // Wallpaper Subtabs & State
