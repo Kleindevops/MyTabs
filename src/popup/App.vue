@@ -331,16 +331,33 @@
               <span>{{ copiedNm3u8Id === item.id ? '已复制' : 'N_m3u8DL-RE' }}</span>
             </button>
 
-            <!-- Method 4: Copy webfetch Download Command -->
-            <button
-              @click="copyWebfetchCommand(item)"
-              class="px-2 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-emerald-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95"
-              title="复制 webfetch 抓取命令（直传嗅探媒体直链并附带 Referer 上下文）"
-            >
-              <Check v-if="copiedWebfetchId === item.id" class="w-3 h-3 text-emerald-300" />
-              <Terminal v-else class="w-3 h-3 text-emerald-300" />
-              <span>{{ copiedWebfetchId === item.id ? '已复制' : 'webfetch 命令' }}</span>
-            </button>
+            <!-- Method 4: Send to webfetch GUI (or fallback to copy CLI command) -->
+            <div class="flex items-stretch gap-1">
+              <button
+                @click="sendToWebfetch(item)"
+                :disabled="sendingWebfetchId === item.id"
+                class="flex-1 px-2 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-emerald-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95 disabled:opacity-60"
+                title="一键推送到本机 webfetch GUI 队列（未启动 GUI 时自动复制 CLI 命令）"
+              >
+                <Check v-if="sentWebfetchId === item.id" class="w-3 h-3 text-emerald-300" />
+                <Download v-else class="w-3 h-3 text-emerald-300" />
+                <span>{{
+                  sendingWebfetchId === item.id
+                    ? '推送中...'
+                    : sentWebfetchId === item.id
+                      ? '已推送'
+                      : '发给 webfetch'
+                }}</span>
+              </button>
+              <button
+                @click="copyWebfetchCommand(item)"
+                class="px-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-emerald-300 text-[10px] transition-colors flex items-center justify-center active:scale-95"
+                title="仅复制 webfetch CLI 命令"
+              >
+                <Check v-if="copiedWebfetchId === item.id" class="w-3 h-3 text-emerald-400" />
+                <Terminal v-else class="w-3 h-3 text-emerald-300" />
+              </button>
+            </div>
           </div>
 
           <!-- Referer Context Bar (for anti-hotlink CDNs / external tools like webfetch) -->
@@ -433,6 +450,9 @@ const copiedId = ref<string | null>(null)
 const copiedCmdId = ref<string | null>(null)
 const copiedNm3u8Id = ref<string | null>(null)
 const copiedWebfetchId = ref<string | null>(null)
+const sendingWebfetchId = ref<string | null>(null)
+const sentWebfetchId = ref<string | null>(null)
+const WEBFETCH_BRIDGE_URL = 'http://127.0.0.1:18923'
 const copiedRefId = ref<string | null>(null)
 const copiedBundleId = ref<string | null>(null)
 const toastMessage = ref<string | null>(null)
@@ -701,20 +721,63 @@ function copyNm3u8dlCommand(item: SniffedResource) {
   }, 2000)
 }
 
-function copyWebfetchCommand(item: SniffedResource) {
+function buildWebfetchPayload(item: SniffedResource) {
   const cleanUrl = unwrapMediaUrl(item.url)
   const refUrl = getResourceReferer(item)
   const targetUrl = cleanUrl || refUrl
-  const subCmd = item.type === 'audio' ? 'music' : 'video'
+  const taskType = item.type === 'audio' ? 'music' : 'video'
   const saveName = sanitizeSaveName(item.title)
+  return { cleanUrl, refUrl, targetUrl, taskType, saveName }
+}
+
+async function sendToWebfetch(item: SniffedResource) {
+  const { refUrl, targetUrl, taskType, saveName } = buildWebfetchPayload(item)
+  if (!targetUrl) return
+  sendingWebfetchId.value = item.id
+  try {
+    const res = await fetch(`${WEBFETCH_BRIDGE_URL}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: taskType,
+        url: targetUrl,
+        page_url: item.pageUrl || undefined,
+        referer: refUrl || undefined,
+        title: saveName,
+        format: 'mp4',
+      }),
+      signal: AbortSignal.timeout(1800),
+    })
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`)
+    }
+    const data = await res.json().catch(() => ({}))
+    sentWebfetchId.value = item.id
+    showToast(
+      data?.started === false
+        ? '已加入 webfetch 下载队列（当前有任务执行中）'
+        : '已推送到 webfetch 后台开始下载',
+      2600
+    )
+    setTimeout(() => {
+      if (sentWebfetchId.value === item.id) sentWebfetchId.value = null
+    }, 2000)
+  } catch {
+    copyWebfetchCommand(item, '未检测到 webfetch GUI，已自动复制 CLI 命令')
+  } finally {
+    if (sendingWebfetchId.value === item.id) sendingWebfetchId.value = null
+  }
+}
+
+function copyWebfetchCommand(item: SniffedResource, customToast?: string) {
+  const { refUrl, targetUrl, taskType, saveName } = buildWebfetchPayload(item)
   const refArg = refUrl && refUrl !== targetUrl ? ` --referer "${refUrl}"` : ''
-  const cmd = `webfetch ${subCmd} "${targetUrl}"${refArg} --title "${saveName}"`
+  const cmd = `webfetch ${taskType} "${targetUrl}"${refArg} --title "${saveName}"`
   navigator.clipboard.writeText(cmd)
   copiedWebfetchId.value = item.id
   showToast(
-    refArg
-      ? '已复制 webfetch 命令（含媒体直链与 Referer）'
-      : '已复制 webfetch 命令',
+    customToast ||
+      (refArg ? '已复制 webfetch 命令（含媒体直链与 Referer）' : '已复制 webfetch 命令'),
     2500
   )
   setTimeout(() => {
