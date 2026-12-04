@@ -331,19 +331,19 @@
               <span>{{ copiedNm3u8Id === item.id ? '已复制' : 'N_m3u8DL-RE' }}</span>
             </button>
 
-            <!-- Method 4: Copy pachong Download Command -->
+            <!-- Method 4: Copy webfetch Download Command -->
             <button
-              @click="copyPachongCommand(item)"
+              @click="copyWebfetchCommand(item)"
               class="px-2 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-emerald-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95"
-              title="复制 pachong 视频抓取命令（优先传入播放页以保留 Referer 上下文）"
+              title="复制 webfetch 视频抓取命令（优先传入播放页以保留 Referer 上下文）"
             >
-              <Check v-if="copiedPachongId === item.id" class="w-3 h-3 text-emerald-300" />
+              <Check v-if="copiedWebfetchId === item.id" class="w-3 h-3 text-emerald-300" />
               <Terminal v-else class="w-3 h-3 text-emerald-300" />
-              <span>{{ copiedPachongId === item.id ? '已复制' : 'pachong 命令' }}</span>
+              <span>{{ copiedWebfetchId === item.id ? '已复制' : 'webfetch 命令' }}</span>
             </button>
           </div>
 
-          <!-- Referer Context Bar (for anti-hotlink CDNs / external tools like pachong) -->
+          <!-- Referer Context Bar (for anti-hotlink CDNs / external tools like webfetch) -->
           <div
             v-if="item.referer || item.pageUrl"
             class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[10px]"
@@ -432,7 +432,7 @@ const activePreviewId = ref<string | null>(null)
 const copiedId = ref<string | null>(null)
 const copiedCmdId = ref<string | null>(null)
 const copiedNm3u8Id = ref<string | null>(null)
-const copiedPachongId = ref<string | null>(null)
+const copiedWebfetchId = ref<string | null>(null)
 const copiedRefId = ref<string | null>(null)
 const copiedBundleId = ref<string | null>(null)
 const toastMessage = ref<string | null>(null)
@@ -701,21 +701,21 @@ function copyNm3u8dlCommand(item: SniffedResource) {
   }, 2000)
 }
 
-function copyPachongCommand(item: SniffedResource) {
+function copyWebfetchCommand(item: SniffedResource) {
   const cleanUrl = unwrapMediaUrl(item.url)
   const targetUrl = item.pageUrl || item.referer || cleanUrl
   const saveName = sanitizeSaveName(item.title)
-  const cmd = `pachong video "${targetUrl}" --title "${saveName}"`
+  const cmd = `webfetch video "${targetUrl}" --title "${saveName}"`
   navigator.clipboard.writeText(cmd)
-  copiedPachongId.value = item.id
+  copiedWebfetchId.value = item.id
   showToast(
     item.pageUrl || item.referer
-      ? '已复制 pachong 命令（已传入播放页以保留 Referer）'
-      : '已复制 pachong 命令',
+      ? '已复制 webfetch 命令（已传入播放页以保留 Referer）'
+      : '已复制 webfetch 命令',
     2500
   )
   setTimeout(() => {
-    if (copiedPachongId.value === item.id) copiedPachongId.value = null
+    if (copiedWebfetchId.value === item.id) copiedWebfetchId.value = null
   }, 1800)
 }
 
