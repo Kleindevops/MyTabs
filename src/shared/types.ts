@@ -62,6 +62,8 @@ export interface SniffedResource {
   tabId: number
   filename: string
   title?: string
+  referer?: string
+  pageUrl?: string
   type: 'video' | 'audio' | 'image' | 'm3u8' | 'other'
   size?: number
   sizeFormatted?: string

@@ -296,8 +296,8 @@
             <span class="text-[9.5px] text-purple-400/80 font-mono">命令行工具</span>
           </div>
 
-          <!-- 3-Column Command Actions -->
-          <div class="grid grid-cols-3 gap-1.5">
+          <!-- 4-Action Command Grid (2x2) -->
+          <div class="grid grid-cols-2 gap-1.5">
             <!-- Method 1: Copy Direct Link -->
             <button
               @click="copyUrl(item.url, item.id)"
@@ -311,9 +311,9 @@
 
             <!-- Method 2: Copy FFmpeg Download Command -->
             <button
-              @click="copyFFmpegCommand(item.url, item.id)"
+              @click="copyFFmpegCommand(item)"
               class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium transition-colors flex items-center justify-center space-x-1 active:scale-95 border border-slate-700/80"
-              title="复制 FFmpeg 单行无损合并下载命令"
+              title="复制带 Referer 的 FFmpeg 无损合并下载命令"
             >
               <Check v-if="copiedCmdId === item.id" class="w-3 h-3 text-emerald-400" />
               <Terminal v-else class="w-3 h-3 text-emerald-400" />
@@ -322,22 +322,59 @@
 
             <!-- Method 3: Copy N_m3u8DL-RE Download Command -->
             <button
-              @click="copyNm3u8dlCommand(item.url, item.id)"
+              @click="copyNm3u8dlCommand(item)"
               class="px-2 py-1.5 rounded-lg bg-purple-900/60 hover:bg-purple-800/80 border border-purple-500/40 text-purple-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95"
-              title="复制 N_m3u8DL-RE 下载命令（提示：要在软件目录下执行命令）"
+              title="复制带 Referer 的 N_m3u8DL-RE 下载命令"
             >
               <Check v-if="copiedNm3u8Id === item.id" class="w-3 h-3 text-emerald-300" />
               <Terminal v-else class="w-3 h-3 text-purple-300" />
               <span>{{ copiedNm3u8Id === item.id ? '已复制' : 'N_m3u8DL-RE' }}</span>
             </button>
+
+            <!-- Method 4: Copy pachong Download Command -->
+            <button
+              @click="copyPachongCommand(item)"
+              class="px-2 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-emerald-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95"
+              title="复制 pachong 视频抓取命令（优先传入播放页以保留 Referer 上下文）"
+            >
+              <Check v-if="copiedPachongId === item.id" class="w-3 h-3 text-emerald-300" />
+              <Terminal v-else class="w-3 h-3 text-emerald-300" />
+              <span>{{ copiedPachongId === item.id ? '已复制' : 'pachong 命令' }}</span>
+            </button>
+          </div>
+
+          <!-- Referer Context Bar (for anti-hotlink CDNs / external tools like pachong) -->
+          <div
+            v-if="item.referer || item.pageUrl"
+            class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[10px]"
+          >
+            <div class="min-w-0 flex-1 truncate text-slate-400 font-mono" :title="item.referer || item.pageUrl">
+              <span class="text-emerald-400 font-semibold">Referer:</span> {{ item.referer || item.pageUrl }}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button
+                @click="copyReferer(item)"
+                class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
+                title="仅复制 Referer 来源网址"
+              >
+                {{ copiedRefId === item.id ? '已复制' : '复制 Referer' }}
+              </button>
+              <button
+                @click="copyUrlWithReferer(item)"
+                class="px-1.5 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition-colors"
+                title="同时复制直链与 Referer（适配外部下载器防盗链）"
+              >
+                {{ copiedBundleId === item.id ? '已复制' : '直链+Referer' }}
+              </button>
+            </div>
           </div>
 
           <div class="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-[10px] text-purple-200/90 leading-relaxed space-y-1">
             <div class="text-slate-300">
-              <code>.m3u8</code> 为流媒体切片索引。可点击「<b>复制直链</b>」使用播放器播放，或点击「<b>FFmpeg</b>」/「<b>N_m3u8DL-RE</b>」复制命令行合并下载为 MP4。
+              <code>.m3u8</code> 为流媒体切片索引。已自动捕获当前播放页 <b>Referer</b>，点击「<b>FFmpeg</b>」/「<b>N_m3u8DL-RE</b>」将自动携带防盗链请求头。
             </div>
             <div class="text-amber-300/95 flex items-center gap-1 font-mono text-[9.5px]">
-              <span>💡 提示：要在 <b>N_m3u8DL-RE.exe</b> 软件目录下执行命令。</span>
+              <span>💡 提示：要在 <b>N_m3u8DL-RE.exe</b> 软件目录下执行命令；若用外部下载器请附带 Referer。</span>
             </div>
           </div>
         </div>
@@ -395,6 +432,9 @@ const activePreviewId = ref<string | null>(null)
 const copiedId = ref<string | null>(null)
 const copiedCmdId = ref<string | null>(null)
 const copiedNm3u8Id = ref<string | null>(null)
+const copiedPachongId = ref<string | null>(null)
+const copiedRefId = ref<string | null>(null)
+const copiedBundleId = ref<string | null>(null)
 const toastMessage = ref<string | null>(null)
 let toastTimer: any = null
 let activeTabId = -1
@@ -619,26 +659,87 @@ function copyUrl(url: string, id: string) {
   }, 1800)
 }
 
-function copyFFmpegCommand(url: string, id: string) {
-  const cleanUrl = unwrapMediaUrl(url)
-  const cmd = `ffmpeg -i "${cleanUrl}" -c copy "video.mp4"`
+function getResourceReferer(item: SniffedResource): string {
+  return item.referer || item.pageUrl || ''
+}
+
+function sanitizeSaveName(title?: string): string {
+  const cleaned = (title || 'video').replace(/[\\/:*?"<>|]/g, '_').trim()
+  return cleaned.slice(0, 80) || 'video'
+}
+
+function copyFFmpegCommand(item: SniffedResource) {
+  const cleanUrl = unwrapMediaUrl(item.url)
+  const refUrl = getResourceReferer(item)
+  const saveName = sanitizeSaveName(item.title)
+  const headerArg = refUrl ? `-headers "Referer: ${refUrl}\\r\\n" ` : ''
+  const cmd = `ffmpeg ${headerArg}-i "${cleanUrl}" -c copy "${saveName}.mp4"`
   navigator.clipboard.writeText(cmd)
-  copiedCmdId.value = id
-  showToast('已复制 FFmpeg 下载命令', 2000)
+  copiedCmdId.value = item.id
+  showToast(refUrl ? '已复制带 Referer 的 FFmpeg 命令' : '已复制 FFmpeg 下载命令', 2000)
   setTimeout(() => {
-    if (copiedCmdId.value === id) copiedCmdId.value = null
+    if (copiedCmdId.value === item.id) copiedCmdId.value = null
   }, 1800)
 }
 
-function copyNm3u8dlCommand(url: string, id: string) {
-  const cleanUrl = unwrapMediaUrl(url)
-  const cmd = `N_m3u8DL-RE.exe "${cleanUrl}" --auto-select --save-dir "D:\\download" --save-name "outlook.MP4"`
+function copyNm3u8dlCommand(item: SniffedResource) {
+  const cleanUrl = unwrapMediaUrl(item.url)
+  const refUrl = getResourceReferer(item)
+  const saveName = sanitizeSaveName(item.title)
+  const headerArg = refUrl ? ` --header "Referer: ${refUrl}"` : ''
+  const cmd = `N_m3u8DL-RE.exe "${cleanUrl}"${headerArg} --auto-select --save-dir "D:\\download" --save-name "${saveName}"`
   navigator.clipboard.writeText(cmd)
-  copiedNm3u8Id.value = id
-  showToast('已复制 N_m3u8DL-RE 命令！（提示：要在软件目录下执行命令）', 3800)
+  copiedNm3u8Id.value = item.id
+  showToast(
+    refUrl
+      ? '已复制带 Referer 的 N_m3u8DL-RE 命令！（请在软件目录下执行）'
+      : '已复制 N_m3u8DL-RE 命令！（提示：要在软件目录下执行命令）',
+    3800
+  )
   setTimeout(() => {
-    if (copiedNm3u8Id.value === id) copiedNm3u8Id.value = null
+    if (copiedNm3u8Id.value === item.id) copiedNm3u8Id.value = null
   }, 2000)
+}
+
+function copyPachongCommand(item: SniffedResource) {
+  const cleanUrl = unwrapMediaUrl(item.url)
+  const targetUrl = item.pageUrl || item.referer || cleanUrl
+  const saveName = sanitizeSaveName(item.title)
+  const cmd = `pachong video "${targetUrl}" --title "${saveName}"`
+  navigator.clipboard.writeText(cmd)
+  copiedPachongId.value = item.id
+  showToast(
+    item.pageUrl || item.referer
+      ? '已复制 pachong 命令（已传入播放页以保留 Referer）'
+      : '已复制 pachong 命令',
+    2500
+  )
+  setTimeout(() => {
+    if (copiedPachongId.value === item.id) copiedPachongId.value = null
+  }, 1800)
+}
+
+function copyReferer(item: SniffedResource) {
+  const refUrl = getResourceReferer(item)
+  if (!refUrl) return
+  navigator.clipboard.writeText(refUrl)
+  copiedRefId.value = item.id
+  showToast('已复制播放页 Referer 到剪贴板', 1800)
+  setTimeout(() => {
+    if (copiedRefId.value === item.id) copiedRefId.value = null
+  }, 1800)
+}
+
+function copyUrlWithReferer(item: SniffedResource) {
+  const cleanUrl = unwrapMediaUrl(item.url)
+  const refUrl = getResourceReferer(item)
+  const payload = refUrl ? `URL: ${cleanUrl}\nReferer: ${refUrl}` : cleanUrl
+  navigator.clipboard.writeText(payload)
+  copiedBundleId.value = item.id
+  showToast('已复制直链与 Referer 上下文', 2000)
+  setTimeout(() => {
+    if (copiedBundleId.value === item.id) copiedBundleId.value = null
+  }, 1800)
 }
 
 function downloadResource(item: SniffedResource) {
@@ -647,6 +748,10 @@ function downloadResource(item: SniffedResource) {
   if (item.title) {
     const ext = item.type === 'm3u8' ? 'm3u8' : getFileExt(item).toLowerCase()
     downloadFilename = `${item.title}.${ext}`
+  }
+
+  if (item.type === 'm3u8') {
+    showToast('正在下载 .m3u8 索引文件；如需完整视频请使用带 Referer 的命令', 3500)
   }
 
   if (typeof chrome !== 'undefined' && chrome.downloads?.download) {

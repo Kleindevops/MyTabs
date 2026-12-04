@@ -4,6 +4,10 @@ import type { SniffedResource } from '../shared/types'
 const tabResources = new Map<number, SniffedResource[]>()
 // Map of tabId -> Tab Title
 const tabTitles = new Map<number, string>()
+// Map of tabId -> Tab URL (playback page URL)
+const tabUrls = new Map<number, string>()
+// Map of requestId -> Referer request header
+const requestReferers = new Map<string, string>()
 
 const MEDIA_EXTENSIONS = /\.(m3u8|mp4|flv|f4v|webm|ts|m4s|mp3|m4a|aac|flac|wav|ogg)(\?.*)?$/i
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|svg|avif)(\?.*)?$/i
@@ -29,11 +33,15 @@ export function unwrapMediaUrl(rawUrl: string): string {
 const MAX_RESOURCES_PER_TAB = 100
 
 export function setupSniffer(): void {
-  // Unified tab update listener: clear on new navigation and sync titles
+  // Unified tab update listener: clear on new navigation and sync titles/URLs
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.status === 'loading' && changeInfo.url) {
       tabResources.delete(tabId)
       updateTabBadge(tabId, 0)
+    }
+
+    if (tab.url && /^https?:\/\//i.test(tab.url)) {
+      tabUrls.set(tabId, tab.url)
     }
 
     if (tab.title) {
@@ -47,6 +55,38 @@ export function setupSniffer(): void {
       }
     }
   })
+
+  // Capture actual outgoing Referer header per requestId (needed for CDN hotlink-protected streams)
+  const beforeSendListener = (details: chrome.webRequest.WebRequestHeadersDetails) => {
+    if (details.tabId < 0 || !details.requestHeaders) return
+    if (details.initiator?.startsWith(`chrome-extension://${chrome.runtime.id}`)) return
+    const refHeader = details.requestHeaders.find(
+      (h) => h.name.toLowerCase() === 'referer'
+    )
+    if (refHeader?.value) {
+      if (requestReferers.size > 2000) requestReferers.clear()
+      requestReferers.set(details.requestId, refHeader.value)
+    }
+  }
+  try {
+    chrome.webRequest.onBeforeSendHeaders.addListener(
+      beforeSendListener,
+      { urls: ['<all_urls>'] },
+      ['requestHeaders', 'extraHeaders']
+    )
+  } catch {
+    chrome.webRequest.onBeforeSendHeaders.addListener(
+      beforeSendListener,
+      { urls: ['<all_urls>'] },
+      ['requestHeaders']
+    )
+  }
+  chrome.webRequest.onCompleted.addListener((details) => {
+    requestReferers.delete(details.requestId)
+  }, { urls: ['<all_urls>'] })
+  chrome.webRequest.onErrorOccurred.addListener((details) => {
+    requestReferers.delete(details.requestId)
+  }, { urls: ['<all_urls>'] })
 
   // Listen to response headers to detect media streams and files
   chrome.webRequest.onResponseStarted.addListener(
@@ -112,13 +152,23 @@ export function setupSniffer(): void {
 
       const list = tabResources.get(details.tabId) || []
 
-      // Avoid exact duplicates; if existing, update file size if newly found
+      const capturedReferer = requestReferers.get(details.requestId)
+      requestReferers.delete(details.requestId)
+      const cachedPageUrl = tabUrls.get(details.tabId)
+      const fallbackReferer =
+        capturedReferer ||
+        cachedPageUrl ||
+        (details.initiator && /^https?:\/\//i.test(details.initiator) ? `${details.initiator}/` : undefined)
+
+      // Avoid exact duplicates; if existing, update file size / referer if newly found
       const existing = list.find((item) => item.url === finalUrl)
       if (existing) {
         if (contentLength > (existing.size || 0)) {
           existing.size = contentLength
           existing.sizeFormatted = formatBytes(contentLength, existing.type)
         }
+        if (!existing.referer && fallbackReferer) existing.referer = fallbackReferer
+        if (!existing.pageUrl && cachedPageUrl) existing.pageUrl = cachedPageUrl
         return
       }
 
@@ -149,16 +199,26 @@ export function setupSniffer(): void {
         filename = `media_${Date.now()}`
       }
 
-      // Obtain current page title
+      // Obtain current page title and URL
       let title = tabTitles.get(details.tabId)
-      if (!title) {
+      if (!title || !cachedPageUrl) {
         chrome.tabs.get(details.tabId).then((t) => {
-          if (t?.title) {
-            tabTitles.set(details.tabId, cleanTabTitle(t.title))
-            const curList = tabResources.get(details.tabId)
+          const curList = tabResources.get(details.tabId)
+          if (t?.url && /^https?:\/\//i.test(t.url)) {
+            tabUrls.set(details.tabId, t.url)
             if (curList) {
               for (const r of curList) {
-                if (!r.title) r.title = cleanTabTitle(t.title)
+                if (!r.pageUrl) r.pageUrl = t.url
+                if (!r.referer) r.referer = t.url
+              }
+            }
+          }
+          if (t?.title) {
+            const cleaned = cleanTabTitle(t.title)
+            tabTitles.set(details.tabId, cleaned)
+            if (curList) {
+              for (const r of curList) {
+                if (!r.title) r.title = cleaned
               }
             }
           }
@@ -170,6 +230,8 @@ export function setupSniffer(): void {
         url: finalUrl,
         tabId: details.tabId,
         title: title || undefined,
+        referer: fallbackReferer,
+        pageUrl: cachedPageUrl,
         filename,
         type,
         size: contentLength,
@@ -202,6 +264,7 @@ export function setupSniffer(): void {
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabResources.delete(tabId)
     tabTitles.delete(tabId)
+    tabUrls.delete(tabId)
   })
 }
 
