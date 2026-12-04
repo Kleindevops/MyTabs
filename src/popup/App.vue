@@ -335,7 +335,7 @@
             <button
               @click="copyWebfetchCommand(item)"
               class="px-2 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-emerald-200 text-[10px] font-medium transition-all shadow-sm flex items-center justify-center space-x-1 active:scale-95"
-              title="复制 webfetch 视频抓取命令（优先传入播放页以保留 Referer 上下文）"
+              title="复制 webfetch 抓取命令（直传嗅探媒体直链并附带 Referer 上下文）"
             >
               <Check v-if="copiedWebfetchId === item.id" class="w-3 h-3 text-emerald-300" />
               <Terminal v-else class="w-3 h-3 text-emerald-300" />
@@ -703,14 +703,17 @@ function copyNm3u8dlCommand(item: SniffedResource) {
 
 function copyWebfetchCommand(item: SniffedResource) {
   const cleanUrl = unwrapMediaUrl(item.url)
-  const targetUrl = item.pageUrl || item.referer || cleanUrl
+  const refUrl = getResourceReferer(item)
+  const targetUrl = cleanUrl || refUrl
+  const subCmd = item.type === 'audio' ? 'music' : 'video'
   const saveName = sanitizeSaveName(item.title)
-  const cmd = `webfetch video "${targetUrl}" --title "${saveName}"`
+  const refArg = refUrl && refUrl !== targetUrl ? ` --referer "${refUrl}"` : ''
+  const cmd = `webfetch ${subCmd} "${targetUrl}"${refArg} --title "${saveName}"`
   navigator.clipboard.writeText(cmd)
   copiedWebfetchId.value = item.id
   showToast(
-    item.pageUrl || item.referer
-      ? '已复制 webfetch 命令（已传入播放页以保留 Referer）'
+    refArg
+      ? '已复制 webfetch 命令（含媒体直链与 Referer）'
       : '已复制 webfetch 命令',
     2500
   )
