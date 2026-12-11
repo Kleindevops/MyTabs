@@ -30,6 +30,19 @@
         />
       </div>
 
+      <!-- Horizontal Category Navigation (directly below the search bar) -->
+      <CategoryNav
+        :categories="urlCheckerCategories"
+        :activeCategoryId="activeCategoryId"
+        :isDragging="isDraggingBookmark"
+        :draggedBookmark="draggedBookmarkItem"
+        :isVaultUnlocked="isVaultUnlocked"
+        @select-category="handleCategorySelect"
+        @add-category="handleAddCategory"
+        @delete-category="handleDeleteCategory"
+        @move-bookmark="handleMoveBookmark"
+      />
+
       <!-- Vault Desktop Action Capsule (Only visible in Personal Space) -->
       <div
         v-if="isCurrentInVault"
@@ -96,6 +109,7 @@
           @drag-start="handleBookmarkDragStart"
           @drag-end="handleBookmarkDragEnd"
           @reorder="handleBookmarkReorder"
+          @switch-category="handleGridSwitchCategory"
         />
       </div>
     </main>
@@ -110,19 +124,14 @@
       :draggedBookmark="draggedBookmarkItem"
       :isVaultUnlocked="isVaultUnlocked"
       :vaultNoteCount="vaultNoteCount"
-      @select-category="handleCategorySelect"
-      @add-category="handleAddCategory"
-      @delete-category="handleDeleteCategory"
       @add-bookmark="openAddBookmarkFromTaskbar"
       @delete-bookmark="handleDeleteBookmark"
       @contextmenu="handleBookmarkContextMenu"
       @open-settings="openSettingsTab('features')"
       @open-sidepanel="openSidePanel"
       @open-onedrive="openSettingsTab('onedrive')"
-      @move-bookmark="handleMoveBookmark"
       @locate-bookmark="handleLocateBookmark"
       @pin-bookmark="handlePinBookmarkFromDrag"
-      @exit-vault="handleLockVault"
       @open-url-checker="showUrlCheckerModal = true"
       @open-vault-notes="handleOpenVaultNotes"
     />
@@ -261,6 +270,7 @@ import { FolderInput, CheckCircle2, Lock, NotebookPen, ShieldAlert, Clock } from
 import ClockWidget from './components/ClockWidget.vue'
 import HotNewsWidget from './components/HotNewsWidget.vue'
 import SearchBar from './components/SearchBar.vue'
+import CategoryNav from './components/CategoryNav.vue'
 import BookmarkGrid from './components/BookmarkGrid.vue'
 import WindowsTaskbar from './components/WindowsTaskbar.vue'
 import BookmarkContextMenu from './components/BookmarkContextMenu.vue'
@@ -736,6 +746,19 @@ function handleCategorySelect(cat: CategoryItem) {
     showVaultNotes.value = false
   }
   activeCategoryId.value = cat.id
+}
+
+function handleGridSwitchCategory(dir: 'prev' | 'next') {
+  const order = urlCheckerCategories.value
+  const idx = order.findIndex(c => c.id === activeCategoryId.value)
+  if (idx === -1) return
+
+  const target = dir === 'next' ? order[idx + 1] : order[idx - 1]
+  if (!target) return
+
+  handleCategorySelect(target)
+  const suffix = dir === 'next' ? '下一个' : '上一个'
+  showToast(`当前网址不足一页，已进入${suffix}分类「${target.name}」`)
 }
 
 function handleLocateBookmark(bm: BookmarkItem) {

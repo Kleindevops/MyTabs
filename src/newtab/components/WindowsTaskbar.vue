@@ -3,24 +3,8 @@
     class="fixed bottom-0 left-0 right-0 h-16 z-30 select-none glass-panel-light border-t border-white/20 shadow-[0_-8px_32px_rgba(0,0,0,0.25)] px-3 md:px-6 flex items-center justify-between"
     style="background: rgba(255, 255, 255, 0.12); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);"
   >
-    <!-- Left: Start Menu & Category Switcher (Windows Start style) -->
+    <!-- Left: Category Quick Actions & Utilities -->
     <div class="flex items-center space-x-1.5 shrink-0 z-20">
-      <!-- Windows / Start Logo Button -->
-      <button
-        @click.stop="showStartMenu = !showStartMenu"
-        @dragover.prevent="showStartMenu = true"
-        title="分类导航与开始菜单"
-        :class="[
-          'start-menu-button p-2 rounded-xl transition-all duration-200 flex items-center justify-center space-x-1.5 border border-white/15',
-          showStartMenu
-            ? 'bg-white/25 text-white shadow-md shadow-black/10 backdrop-blur-md ring-1 ring-white/30'
-            : 'glass-panel-light hover:bg-white/20 text-white/90 shadow-sm'
-        ]"
-      >
-        <LayoutGrid class="w-4 h-4 text-white/90 group-hover:text-white" />
-        <span class="text-xs font-semibold hidden sm:inline">分类</span>
-      </button>
-
       <!-- Taskbar Bookmark Search (Windows 11 style) -->
       <TaskbarBookmarkSearch
         :bookmarks="bookmarks"
@@ -59,90 +43,6 @@
           {{ vaultNoteCount }}
         </span>
       </button>
-
-      <!-- Start Menu Popup -->
-      <div
-        v-if="showStartMenu"
-        class="start-menu-container absolute left-4 bottom-20 w-60 rounded-2xl p-2 shadow-[0_16px_36px_rgba(0,0,0,0.3)] border border-white/20 animate-in fade-in slide-in-from-bottom-2 z-50 space-y-1 glass-panel-light backdrop-blur-2xl"
-        style="background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);"
-      >
-        <div class="px-2.5 py-1.5 text-[10px] font-semibold text-white/60 uppercase tracking-wider flex items-center justify-between">
-          <span>{{ isCurrentVaultCategory ? '个人空间分类' : '书签分类目录' }}</span>
-          <span class="text-[9px] text-white/40 font-normal">指向显示删除</span>
-        </div>
-
-        <div
-          v-for="cat in displayedCategories"
-          :key="cat.id"
-          role="button"
-          tabindex="0"
-          @click="$emit('select-category', cat); showStartMenu = false"
-          @dragover.prevent="onCategoryDragOver($event, cat)"
-          @dragenter.prevent="onCategoryDragOver($event, cat)"
-          @dragleave="onCategoryDragLeave($event, cat)"
-          @drop="onCategoryDrop($event, cat)"
-          :class="[
-            'group w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer select-none',
-            dragOverCatId === cat.id
-              ? 'bg-emerald-600 text-white ring-2 ring-emerald-300'
-              : activeCategoryId === cat.id
-                ? 'bg-white/25 text-white shadow-sm font-semibold backdrop-blur-md ring-1 ring-white/20'
-                : 'text-white/80 hover:text-white hover:bg-white/15'
-          ]"
-        >
-          <div class="flex items-center space-x-2 truncate pr-1">
-            <component :is="getCategoryIcon(cat)" class="w-3.5 h-3.5 opacity-80 shrink-0" />
-            <span class="truncate">{{ cat.name }}</span>
-          </div>
-
-          <div class="flex items-center shrink-0 space-x-1">
-            <!-- Delete Category Button (shown on hover, minus icon) -->
-            <button
-              v-if="cat.id !== 'cat-vault'"
-              @click.stop="confirmDeleteCategory(cat)"
-              title="删除此分类"
-              class="opacity-0 group-hover:opacity-100 p-1 -mr-1 rounded-lg text-white/70 hover:text-red-300 hover:bg-red-500/30 transition-all flex items-center justify-center"
-            >
-              <Minus class="w-3.5 h-3.5" />
-            </button>
-            <!-- Checkmark indicator when active (hidden when hovering to leave clean space for delete minus) -->
-            <Check
-              v-if="activeCategoryId === cat.id"
-              class="w-3.5 h-3.5 text-white/90 group-hover:hidden"
-            />
-          </div>
-        </div>
-
-        <div class="pt-1 border-t border-white/15 space-y-1">
-          <button
-            @click="$emit('add-category'); showStartMenu = false"
-            class="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs text-white/85 hover:text-white hover:bg-white/15 transition-colors"
-          >
-            <Plus class="w-3.5 h-3.5" />
-            <span>新建分类</span>
-          </button>
-
-          <!-- 仅在个人空间下显示打开记事本按钮 -->
-          <button
-            v-if="isCurrentVaultCategory"
-            @click="$emit('open-vault-notes'); showStartMenu = false"
-            class="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs text-amber-300 hover:text-amber-200 hover:bg-amber-500/20 transition-colors"
-          >
-            <NotebookPen class="w-3.5 h-3.5" />
-            <span>打开个人记事本{{ (vaultNoteCount ?? 0) > 0 ? ` (${vaultNoteCount})` : '' }}</span>
-          </button>
-
-          <!-- 仅在个人空间下显示快速退出与上锁按钮，方便一键回到常规桌面 -->
-          <button
-            v-if="isCurrentVaultCategory"
-            @click="handleExitVault"
-            class="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs text-red-300 hover:text-red-200 hover:bg-red-500/20 transition-colors"
-          >
-            <Lock class="w-3.5 h-3.5" />
-            <span>退出并锁定个人空间</span>
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- Center: Paged Bookmarks Taskbar Icons (with Prev/Next arrows & Wheel flip) - Strictly Horizontally & Vertically Centered -->
@@ -311,8 +211,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
-  LayoutGrid, ChevronLeft, ChevronRight, Plus, Minus, Check,
-  Cloud, Sparkles, Settings, Folder, Lock, Pin, Activity, NotebookPen
+  ChevronLeft, ChevronRight, Plus,
+  Cloud, Sparkles, Settings, Pin, Activity, NotebookPen
 } from 'lucide-vue-next'
 import type { CategoryItem, BookmarkItem, AppSettings } from '../../shared/types'
 import { isSmallFavicon, isCustomProtocolUrl, launchExternalProtocol } from '../../shared/favicon'
@@ -330,27 +230,17 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'select-category', cat: CategoryItem): void
-  (e: 'add-category'): void
-  (e: 'delete-category', cat: CategoryItem): void
   (e: 'add-bookmark', payload?: { defaultPinned?: boolean }): void
   (e: 'delete-bookmark', id: string): void
   (e: 'contextmenu', ev: MouseEvent, bm: BookmarkItem): void
   (e: 'open-settings'): void
   (e: 'open-sidepanel'): void
   (e: 'open-onedrive'): void
-  (e: 'move-bookmark', payload: { bookmarkId: string; targetCategoryId: string }): void
   (e: 'locate-bookmark', bm: BookmarkItem): void
   (e: 'pin-bookmark', bookmarkId: string): void
-  (e: 'exit-vault'): void
   (e: 'open-url-checker'): void
   (e: 'open-vault-notes'): void
 }>()
-
-function handleExitVault() {
-  showStartMenu.value = false
-  emit('exit-vault')
-}
 
 function onLocateBookmark(bm: BookmarkItem) {
   const idx = taskbarBookmarks.value.findIndex(b => b.id === bm.id)
@@ -383,18 +273,8 @@ function isSmallIcon(bm: BookmarkItem): boolean {
   return isSmallFavicon(bm.icon)
 }
 
-function getCategoryIcon(cat: CategoryItem) {
-  if (cat.isPrivate || cat.id === 'cat-vault') {
-    return Lock
-  }
-  return Folder
-}
-
-const showStartMenu = ref(false)
 const currentPage = ref(1)
 const pageSize = ref(8) // Number of bookmark icons per page on taskbar
-const dragOverCatId = ref<string | null>(null)
-let hoverCategoryTimer: any = null
 
 const isDockDragOver = ref(false)
 let dockDragCounter = 0
@@ -470,21 +350,6 @@ function isVaultBookmark(bm: BookmarkItem): boolean {
   return false
 }
 
-// Visible categories on taskbar (strict isolation):
-// In personal space (Vault): ONLY show personal space categories, never show default/normal categories!
-// In regular space: strictly ONLY show regular categories, never show personal space categories!
-const displayedCategories = computed(() => {
-  const isVault = isCurrentVaultCategory.value
-  return (props.categories || []).filter((c) => {
-    const isVaultCat = c.isPrivate || c.id === 'cat-vault'
-    if (isVault) {
-      return isVaultCat && props.isVaultUnlocked === true
-    } else {
-      return !isVaultCat
-    }
-  })
-})
-
 // Pinned bookmarks on taskbar dock:
 // In Vault/Private category, strictly ONLY show bookmarks stored in Vault/Private category!
 // In Regular category, strictly ONLY show regular bookmarks, zero vault leak!
@@ -533,37 +398,13 @@ watch(totalPages, (newTotal) => {
   }
 })
 
-function confirmDeleteCategory(cat: CategoryItem) {
-  emit('delete-category', cat)
-}
-
-function handleGlobalClick(e: MouseEvent) {
-  if (showStartMenu.value) {
-    const target = e.target as HTMLElement
-    if (!target.closest('.start-menu-container') && !target.closest('.start-menu-button')) {
-      showStartMenu.value = false
-    }
-  }
-}
-
-function handleGlobalKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && showStartMenu.value) {
-    showStartMenu.value = false
-  }
-}
-
 onMounted(() => {
   updatePageSizeByWidth()
   window.addEventListener('resize', updatePageSizeByWidth)
-  window.addEventListener('click', handleGlobalClick)
-  window.addEventListener('keydown', handleGlobalKeydown)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', updatePageSizeByWidth)
-  window.removeEventListener('click', handleGlobalClick)
-  window.removeEventListener('keydown', handleGlobalKeydown)
-  if (hoverCategoryTimer) clearTimeout(hoverCategoryTimer)
 })
 
 function updatePageSizeByWidth() {
@@ -593,54 +434,6 @@ function handleWheel(e: WheelEvent) {
     nextPage()
   } else if (e.deltaY < 0) {
     prevPage()
-  }
-}
-
-function onCategoryDragOver(e: DragEvent, cat: CategoryItem) {
-  e.preventDefault()
-  dragOverCatId.value = cat.id
-  if (e.dataTransfer) {
-    e.dataTransfer.dropEffect = 'move'
-  }
-  if (!hoverCategoryTimer) {
-    hoverCategoryTimer = setTimeout(() => {
-      emit('select-category', cat)
-    }, 550)
-  }
-}
-
-function onCategoryDragLeave(e: DragEvent, cat: CategoryItem) {
-  if (dragOverCatId.value === cat.id) {
-    dragOverCatId.value = null
-  }
-  if (hoverCategoryTimer) {
-    clearTimeout(hoverCategoryTimer)
-    hoverCategoryTimer = null
-  }
-}
-
-function onCategoryDrop(e: DragEvent, cat: CategoryItem) {
-  e.preventDefault()
-  dragOverCatId.value = null
-  if (hoverCategoryTimer) {
-    clearTimeout(hoverCategoryTimer)
-    hoverCategoryTimer = null
-  }
-  let bmId: string | null = null;
-  try {
-    const raw = e.dataTransfer?.getData("application/json");
-    if (raw) {
-      const data = JSON.parse(raw);
-      bmId = data.bookmarkId;
-    }
-  } catch (err) {
-    console.warn("Handling category drop:", err);
-  }
-  if (!bmId) {
-    bmId = e.dataTransfer?.getData("text/plain") || null;
-  }
-  if (bmId) {
-    emit("move-bookmark", { bookmarkId: bmId, targetCategoryId: cat.id });
   }
 }
 

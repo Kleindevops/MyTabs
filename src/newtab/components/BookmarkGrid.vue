@@ -1,6 +1,6 @@
 <template>
   <div class="w-full max-w-5xl mx-auto px-4 py-2 select-none relative group/grid" @wheel="handleWheel">
-    <!-- Floating Left Navigation Arrow (shown when on page > 1) -->
+    <!-- Floating Left Navigation Arrow (shown when on page > 1, or can step back to previous category) -->
     <button
       v-if="totalPages > 1 && currentPage > 1"
       @click="prevPage"
@@ -10,6 +10,16 @@
       class="absolute -left-2 sm:-left-6 md:-left-10 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/75 hover:bg-slate-800 text-white/70 hover:text-white border border-white/15 hover:border-white/30 backdrop-blur-md shadow-xl flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95"
     >
       <ChevronLeft class="w-5 h-5" />
+    </button>
+
+    <!-- Floating Left "Previous Category" Arrow (shown on first page when a previous category exists) -->
+    <button
+      v-else-if="hasPrevCategory"
+      @click="emit('switch-category', 'prev')"
+      title="上一个分类"
+      class="absolute -left-2 sm:-left-6 md:-left-10 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/60 hover:bg-slate-800 text-white/45 hover:text-white border border-white/10 hover:border-white/25 backdrop-blur-md shadow-xl flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95"
+    >
+      <ChevronsLeft class="w-5 h-5" />
     </button>
 
     <!-- Floating Right Navigation Arrow (shown when not on last page) -->
@@ -22,6 +32,16 @@
       class="absolute -right-2 sm:-right-6 md:-right-10 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/75 hover:bg-slate-800 text-white/70 hover:text-white border border-white/15 hover:border-white/30 backdrop-blur-md shadow-xl flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95"
     >
       <ChevronRight class="w-5 h-5" />
+    </button>
+
+    <!-- Floating Right "Next Category" Arrow (shown when current category has no further page) -->
+    <button
+      v-else-if="hasNextCategory"
+      @click="emit('switch-category', 'next')"
+      title="下一个分类"
+      class="absolute -right-2 sm:-right-6 md:-right-10 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/60 hover:bg-slate-800 text-white/45 hover:text-white border border-white/10 hover:border-white/25 backdrop-blur-md shadow-xl flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95"
+    >
+      <ChevronsRight class="w-5 h-5" />
     </button>
 
     <!-- Grid Container with minimum height to avoid vertical layout jumping -->
@@ -143,11 +163,11 @@
     <!-- Bottom Pagination Dots & Arrows Pill (Only visible when totalPages > 1) -->
     <div v-if="totalPages > 1" class="flex items-center justify-center space-x-2 mt-2 z-20">
       <div class="flex items-center space-x-1.5 px-3 py-1 rounded-full glass-panel-light border border-white/15 backdrop-blur-md shadow-md">
-        <!-- Prev Button -->
+        <!-- Prev Button (page 1 → step into previous category) -->
         <button
-          @click="prevPage"
-          :disabled="currentPage <= 1"
-          title="上一页"
+          @click="currentPage <= 1 ? emit('switch-category', 'prev') : prevPage()"
+          :disabled="currentPage > 1 ? false : !hasPrevCategory"
+          :title="currentPage > 1 ? '上一页' : '上一个分类'"
           class="p-1 rounded-full text-white/60 hover:text-white disabled:opacity-20 disabled:hover:text-white/60 transition-colors"
         >
           <ChevronLeft class="w-3.5 h-3.5" />
@@ -171,11 +191,11 @@
           />
         </div>
 
-        <!-- Next Button -->
+        <!-- Next Button (last page → step into next category) -->
         <button
-          @click="nextPage"
-          :disabled="currentPage >= totalPages"
-          title="下一页"
+          @click="currentPage >= totalPages ? emit('switch-category', 'next') : nextPage()"
+          :disabled="currentPage < totalPages ? false : !hasNextCategory"
+          :title="currentPage < totalPages ? '下一页' : '下一个分类'"
           class="p-1 rounded-full text-white/60 hover:text-white disabled:opacity-20 disabled:hover:text-white/60 transition-colors"
         >
           <ChevronRight class="w-3.5 h-3.5" />
@@ -192,7 +212,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { Plus, ChevronLeft, ChevronRight, MapPin } from 'lucide-vue-next'
+import { Plus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MapPin } from 'lucide-vue-next'
 import type { BookmarkItem, CategoryItem } from '../../shared/types'
 import { isSmallFavicon, isCustomProtocolUrl, launchExternalProtocol } from '../../shared/favicon'
 
@@ -200,6 +220,7 @@ const props = defineProps<{
   bookmarks: BookmarkItem[]
   categories?: CategoryItem[]
   activeCategoryId?: string
+  isInVault?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -208,6 +229,7 @@ const emit = defineEmits<{
   (e: 'drag-start', bm: BookmarkItem): void
   (e: 'drag-end'): void
   (e: 'reorder', payload: { fromId: string; toId: string }): void
+  (e: 'switch-category', dir: 'prev' | 'next'): void
 }>()
 
 // 3 rows x 8 icons = 24 items per page
@@ -241,6 +263,37 @@ const pagedBookmarks = computed(() => {
   const start = (currentPage.value - 1) * PAGE_SIZE
   return list.slice(start, start + PAGE_SIZE)
 })
+
+// Visible category sequence (already isolated by App: regular vs personal space only)
+const categoryOrder = computed(() => (props.categories || []).map(c => c.id))
+
+const activeIndex = computed(() => categoryOrder.value.indexOf(props.activeCategoryId || ''))
+
+// Whether the browsing can step out of this category: when the current category has no
+// further page (bookmarks do not fill the next page), move into the neighbouring category.
+const hasNextCategory = computed(() => activeIndex.value !== -1 && activeIndex.value < categoryOrder.value.length - 1)
+const hasPrevCategory = computed(() => activeIndex.value > 0)
+
+// Unified "advance one step" / "go back one step": page first, then category.
+function stepForward() {
+  if (currentPage.value < totalPages.value) {
+    nextPage()
+    return
+  }
+  if (hasNextCategory.value) {
+    emit('switch-category', 'next')
+  }
+}
+
+function stepBackward() {
+  if (currentPage.value > 1) {
+    prevPage()
+    return
+  }
+  if (hasPrevCategory.value) {
+    emit('switch-category', 'prev')
+  }
+}
 
 // The "添加" button is always placed at the end of the items list on the last page
 const isAddOnThisPage = computed(() => {
@@ -277,30 +330,31 @@ function goToPage(page: number) {
   }
 }
 
-// Mouse wheel page flipping with debounce
+// Mouse wheel page flipping with debounce (continues into the next category on the last page)
 let lastWheelTime = 0
 function handleWheel(e: WheelEvent) {
-  if (totalPages.value <= 1) return
+  const canGoForward = currentPage.value < totalPages.value || hasNextCategory.value
+  const canGoBack = currentPage.value > 1 || hasPrevCategory.value
+  if (!canGoForward && !canGoBack) return
   const now = Date.now()
   if (now - lastWheelTime < 240) return
 
   const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
   if (delta > 25) {
-    if (currentPage.value < totalPages.value) {
-      nextPage()
+    if (canGoForward) {
+      stepForward()
       lastWheelTime = now
     }
   } else if (delta < -25) {
-    if (currentPage.value > 1) {
-      prevPage()
+    if (canGoBack) {
+      stepBackward()
       lastWheelTime = now
     }
   }
 }
 
-// Keyboard arrow key navigation
+// Keyboard arrow key navigation (page first, then neighbouring category)
 function handleKeydown(e: KeyboardEvent) {
-  if (totalPages.value <= 1) return
   const activeEl = document.activeElement
   const tag = (activeEl?.tagName || '').toLowerCase()
   if (tag === 'input' || tag === 'textarea' || (activeEl as HTMLElement)?.isContentEditable) {
@@ -308,9 +362,9 @@ function handleKeydown(e: KeyboardEvent) {
   }
 
   if (e.key === 'ArrowLeft') {
-    prevPage()
+    stepBackward()
   } else if (e.key === 'ArrowRight') {
-    nextPage()
+    stepForward()
   }
 }
 

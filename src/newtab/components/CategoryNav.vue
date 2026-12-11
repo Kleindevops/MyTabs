@@ -1,7 +1,8 @@
 <template>
-  <div class="flex items-center justify-center py-2 px-2 select-none w-full">
-    <!-- Category Navigation & Drag Drop Bar Container -->
+  <div class="flex items-center justify-center py-1 px-2 select-none w-full">
+    <!-- Horizontal Category Navigation & Drag Drop Bar Container -->
     <div
+      ref="barRef"
       class="flex items-center space-x-1.5 p-1 rounded-2xl transition-all duration-300 max-w-full overflow-x-auto scrollbar-none"
       :class="[
         isDragging
@@ -22,13 +23,14 @@
       <button
         v-for="cat in displayedCategories"
         :key="cat.id"
+        :data-cat-id="cat.id"
         @click="$emit('select-category', cat)"
         @dragover.prevent="handleDragOver($event, cat)"
         @dragenter.prevent="handleDragOver($event, cat)"
         @dragleave="handleDragLeave($event, cat)"
         @drop="handleDrop($event, cat)"
         :class="[
-          'relative px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 flex items-center space-x-1.5 shrink-0 select-none',
+          'group relative px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 flex items-center space-x-1.5 shrink-0 select-none',
           dragOverCatId === cat.id
             ? 'bg-emerald-600 text-white ring-2 ring-emerald-300 scale-105 shadow-xl shadow-emerald-600/30'
             : activeCategoryId === cat.id
@@ -39,8 +41,18 @@
         ]"
         :title="isDragging ? `释放以将图标移动至「${cat.name}」` : `切换至「${cat.name}」分类`"
       >
-        <component :is="getCategoryIcon(cat)" class="w-3.5 h-3.5 opacity-80" />
+        <component :is="getCategoryIcon(cat)" class="w-3.5 h-3.5 opacity-80 shrink-0" />
         <span class="truncate max-w-[120px]">{{ cat.name }}</span>
+
+        <!-- Inline Delete Trigger (hover only, never shown on built-in vault) -->
+        <span
+          v-if="!isDragging && cat.id !== 'cat-vault'"
+          @click.stop="$emit('delete-category', cat)"
+          title="删除此分类"
+          class="opacity-0 group-hover:opacity-100 -mr-1 ml-0.5 p-0.5 rounded-md text-white/70 hover:text-red-300 hover:bg-red-500/30 transition-all flex items-center justify-center shrink-0"
+        >
+          <Minus class="w-3 h-3" />
+        </span>
       </button>
 
       <!-- Add Category Button (Hidden during drag to avoid accidental drops) -->
@@ -57,8 +69,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onUnmounted } from 'vue'
-import { Plus, Folder, Lock, FolderInput } from 'lucide-vue-next'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
+import { Plus, Minus, Folder, Lock, FolderInput } from 'lucide-vue-next'
 import type { CategoryItem, BookmarkItem } from '../../shared/types'
 
 const props = defineProps<{
@@ -72,10 +84,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select-category', cat: CategoryItem): void
   (e: 'add-category'): void
+  (e: 'delete-category', cat: CategoryItem): void
   (e: 'move-bookmark', payload: { bookmarkId: string; targetCategoryId: string }): void
 }>()
 
 const dragOverCatId = ref<string | null>(null)
+const barRef = ref<HTMLElement | null>(null)
 let hoverTimer: any = null
 
 // Filter categories: strict zero-leakage and personal space isolation
@@ -97,6 +111,21 @@ function getCategoryIcon(cat: CategoryItem) {
   }
   return Folder
 }
+
+// Keep the active tab visible inside the horizontally scrolling bar
+watch(
+  () => [props.activeCategoryId, displayedCategories.value.length] as const,
+  () => {
+    nextTick(() => {
+      const bar = barRef.value
+      const active = bar?.querySelector(`[data-cat-id="${props.activeCategoryId}"]`)
+      if (bar && active instanceof HTMLElement) {
+        active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+      }
+    })
+  },
+  { immediate: true }
+)
 
 function handleDragOver(e: DragEvent, cat: CategoryItem) {
   e.preventDefault()
