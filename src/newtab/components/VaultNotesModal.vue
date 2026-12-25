@@ -340,6 +340,7 @@ import {
   FileQuestion, Pin, Tag, Copy, FileDown, Trash2, StickyNote
 } from 'lucide-vue-next'
 import type { VaultNoteItem } from '../../shared/types'
+import { showConfirm } from '../utils/dialog'
 
 const props = defineProps<{
   notes: VaultNoteItem[]
@@ -511,7 +512,6 @@ function togglePinCurrentNote() {
 async function confirmDeleteCurrentNote() {
   if (!activeNote.value) return
   const title = activeNote.value.title.trim() || '无标题记事'
-  const { showConfirm } = await import('../utils/dialog')
   const ok = await showConfirm({
     title: '删除私密记事',
     message: `确定要删除记事「${title}」吗？此操作不可逆。`,

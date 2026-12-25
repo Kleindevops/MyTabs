@@ -568,7 +568,8 @@ function handleSaveEditIcon(payload: { id: string; icon?: string; bgColor?: stri
     settings.value.bookmarks[idx] = {
       ...settings.value.bookmarks[idx],
       icon: payload.icon,
-      bgColor: nextBgColor
+      bgColor: nextBgColor,
+      iconCustomized: true
     }
     saveSettings(settings.value)
   }

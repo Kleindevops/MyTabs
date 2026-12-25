@@ -4,6 +4,7 @@ export interface BookmarkItem {
   url: string
   icon?: string
   bgColor?: string
+  iconCustomized?: boolean // 用户通过「编辑图标」显式选择过图标/首字模式，自动迁移不得覆盖
   categoryId: string
   itemType?: 'url' | 'app' // 'url' = 网页网址 (默认), 'app' = 本机软件/自定义协议快捷方式
   isPrivate?: boolean

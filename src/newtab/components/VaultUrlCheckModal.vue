@@ -406,6 +406,7 @@ import {
 } from 'lucide-vue-next'
 import type { BookmarkItem, CategoryItem } from '../../shared/types'
 import { checkBookmarkList, checkUrlViaBackground, type UrlCheckResult } from '../../shared/url-checker'
+import { showConfirm } from '../utils/dialog'
 
 const props = withDefaults(
   defineProps<{
@@ -646,7 +647,6 @@ async function handleDeleteItem(item: UrlCheckResult) {
   const confirmMsg = isVaultMode.value
     ? `确定将无法打开的网址 "${item.title || item.url}" 从个人空间删除吗？`
     : `确定删除无法打开的网址 "${item.title || item.url}" 吗？`
-  const { showConfirm } = await import('../utils/dialog')
   const ok = await showConfirm({
     title: '删除失效网址',
     message: confirmMsg,
@@ -674,7 +674,6 @@ async function handleDeleteAllFailed() {
   const confirmMsg = isVaultMode.value
     ? `确定一键删除个人空间全部 ${failedList.length} 个无法打开的失效网址吗？此操作不可撤销。`
     : `确定一键删除全部 ${failedList.length} 个无法打开的失效网址吗？此操作不可撤销。`
-  const { showConfirm } = await import('../utils/dialog')
   const ok = await showConfirm({
     title: '批量清理失效网址',
     message: confirmMsg,

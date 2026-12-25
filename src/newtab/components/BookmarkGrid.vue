@@ -112,7 +112,7 @@
                   : 'w-10 h-10 md:w-12 md:h-12 rounded-xl'
               ]"
               @load="handleIconLoaded(bm.id, $event)"
-              @error="failedIconMap[bm.id] = true"
+              @error="failedIconMap[bm.id] = bm.icon || ''"
             />
             <span v-else class="text-xl md:text-2xl font-bold text-white tracking-wider drop-shadow-md pointer-events-none select-none">
               {{ bm.title ? bm.title.slice(0, 1).toUpperCase() : 'W' }}
@@ -215,6 +215,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Plus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MapPin } from 'lucide-vue-next'
 import type { BookmarkItem, CategoryItem } from '../../shared/types'
 import { isSmallFavicon, isCustomProtocolUrl, launchExternalProtocol } from '../../shared/favicon'
+import { showConfirm } from '../utils/dialog'
 
 const props = defineProps<{
   bookmarks: BookmarkItem[]
@@ -241,7 +242,20 @@ const dragOverBmId = ref<string | null>(null)
 const highlightedBmId = ref<string | null>(null)
 let highlightTimer: any = null
 const smallIconMap = ref<Record<string, boolean>>({})
-const failedIconMap = ref<Record<string, boolean>>({})
+const failedIconMap = ref<Record<string, string>>({})
+
+// 图标地址变化（用户重新选择/抓取）后清除旧的失败标记，避免新图标被永久判死只显示首字
+watch(
+  () => (props.bookmarks || []).map(b => `${b.id}|${b.icon || ''}`).join('\n'),
+  () => {
+    const valid = new Set((props.bookmarks || []).map(b => `${b.id}|${b.icon || ''}`))
+    for (const key of Object.keys(failedIconMap.value)) {
+      if (!valid.has(`${key}|${failedIconMap.value[key]}`)) {
+        delete failedIconMap.value[key]
+      }
+    }
+  }
+)
 
 const privateCategoryIdSet = computed(() => {
   return new Set(
@@ -489,7 +503,6 @@ function openBookmark(bm: BookmarkItem) {
       chrome.runtime.sendMessage({ type: 'OPEN_INCOGNITO', url: bm.url }, async (res) => {
         if (res && res.isAllowed === false && !sessionStorage.getItem('mytabs_incognito_guide_shown')) {
           sessionStorage.setItem('mytabs_incognito_guide_shown', '1')
-          const { showConfirm } = await import('../utils/dialog')
           const go = await showConfirm({
             title: '个人空间多标签页合并提示',
             message: '为了让个人空间的所有网址能够【共用同一个隐藏/无痕浏览器窗口】（并在该窗口中打开多个标签页），需要您在 Chrome 扩展管理中开启一次「在无痕模式下启用」开关。\n\n开启后即可实现多标签自动合并共用窗口！是否立即前往扩展管理页面开启？',

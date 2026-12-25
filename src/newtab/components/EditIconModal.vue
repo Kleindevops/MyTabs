@@ -60,7 +60,7 @@
               type="button"
               v-for="(cand, idx) in candidates"
               :key="idx"
-              @click="icon = cand"
+              @click="selectCandidate(cand)"
               :class="[
                 'p-2 rounded-xl flex items-center justify-center bg-slate-900 border transition-all h-12',
                 icon === cand ? 'border-blue-500 ring-2 ring-blue-500/50 bg-blue-500/10' : 'border-slate-800 hover:border-slate-700'
@@ -72,7 +72,7 @@
             <!-- Text mode button -->
             <button
               type="button"
-              @click="icon = ''"
+              @click="selectTextMode()"
               :class="[
                 'p-2 rounded-xl flex flex-col items-center justify-center bg-slate-900 border transition-all h-12',
                 !icon ? 'border-blue-500 ring-2 ring-blue-500/50 bg-blue-500/10' : 'border-slate-800 hover:border-slate-700'
@@ -142,9 +142,10 @@
         <button
           type="button"
           @click="handleSave"
-          class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-md shadow-blue-600/30 transition-colors text-xs"
+          :disabled="saving"
+          class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-medium shadow-md shadow-blue-600/30 transition-colors text-xs"
         >
-          保存图标
+          {{ saving ? '正在保存…' : '保存图标' }}
         </button>
       </div>
     </div>
@@ -176,6 +177,8 @@ const icon = ref(props.bookmark.icon || '')
 const bgColor = ref(props.bookmark.bgColor || 'transparent')
 const customText = ref('')
 const candidates = ref<string[]>([])
+const userPicked = ref(false) // 用户是否显式点选过候选图标/首字模式，自动回退逻辑不得覆盖
+const saving = ref(false)
 
 const colorPickerValue = computed({
   get: () => (bgColor.value && bgColor.value !== 'transparent' ? bgColor.value : '#2563eb'),
@@ -252,14 +255,44 @@ function removeCandidate(idx: number) {
   candidates.value.splice(idx, 1)
 }
 
+function selectCandidate(cand: string) {
+  userPicked.value = true
+  icon.value = cand
+}
+
+function selectTextMode() {
+  userPicked.value = true
+  icon.value = ''
+}
+
 function onImageError() {
-  // If the active icon fails to load, remove or fallback
-  if (candidates.value.length > 1) {
-    candidates.value = candidates.value.filter(c => c !== icon.value)
-    if (candidates.value.length > 0) {
-      icon.value = candidates.value[0]
+  const failed = icon.value
+  if (!failed) return
+  const idx = candidates.value.indexOf(failed)
+  if (idx !== -1) candidates.value.splice(idx, 1)
+
+  if (userPicked.value) {
+    // 用户显式选择的图标加载失败（多为站点防盗链）：绝不静默改选，
+    // 由后台带来源站 Referer 抓取真实图片字节转为本地数据地址救回显示
+    if (/^https?:/i.test(failed) && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage(
+        { type: 'FETCH_ICON_DATA_URL', url: failed, pageUrl: props.bookmark.url },
+        (res) => {
+          void chrome.runtime.lastError
+          if (res?.success && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image') && icon.value === failed) {
+            icon.value = res.dataUrl
+            if (!candidates.value.includes(res.dataUrl)) {
+              candidates.value.unshift(res.dataUrl)
+            }
+          }
+        }
+      )
     }
+    return
   }
+
+  // 仅在用户尚未显式选择时才自动回退到下一个候选
+  icon.value = candidates.value[0] || ''
 }
 
 function handleFileUpload(e: Event) {
@@ -276,10 +309,32 @@ function handleFileUpload(e: Event) {
   reader.readAsDataURL(file)
 }
 
-function handleSave() {
+async function handleSave() {
+  if (saving.value) return
+  saving.value = true
+  let finalIcon = icon.value.trim()
+  // 远程图标可能因站点防盗链 (Referer 校验) 在新标签页无法显示：
+  // 保存前先由后台带来源站 Referer 抓取真实图片字节并转为本地数据地址，确保保存后稳定显示
+  if (finalIcon && /^https?:/i.test(finalIcon) && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    try {
+      const res = await new Promise<{ success?: boolean; dataUrl?: string } | undefined>((resolve) => {
+        chrome.runtime.sendMessage(
+          { type: 'FETCH_ICON_DATA_URL', url: finalIcon, pageUrl: props.bookmark.url },
+          (r) => {
+            void chrome.runtime.lastError
+            resolve(r)
+          }
+        )
+      })
+      if (res?.success && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image')) {
+        finalIcon = res.dataUrl
+      }
+    } catch {}
+  }
+  saving.value = false
   emit('save', {
     id: props.bookmark.id,
-    icon: icon.value.trim() || undefined,
+    icon: finalIcon || undefined,
     bgColor: bgColor.value
   })
 }

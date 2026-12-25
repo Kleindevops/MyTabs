@@ -185,6 +185,40 @@ function openInIncognito(url: string): Promise<{ success: boolean; reused: boole
   return task
 }
 
+// Fetch real remote icon bytes with the source-site Referer and convert to a local data URL.
+// Bypasses hotlink protection (Referer checks) that block direct <img> loads on the new tab page.
+async function fetchIconAsDataUrl(iconUrl: string, pageUrl?: string): Promise<string> {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 8000)
+  try {
+    const headers: Record<string, string> = {
+      'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+    }
+    let referer = pageUrl || ''
+    if (!referer) {
+      try { referer = new URL(iconUrl).origin + '/' } catch {}
+    }
+    if (referer) headers['Referer'] = referer
+
+    const resp = await fetch(iconUrl, { signal: controller.signal, headers, credentials: 'omit' })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const mime = (resp.headers.get('content-type') || 'image/png').split(';')[0].trim()
+    if (!mime.startsWith('image/')) throw new Error('Not an image response')
+    const buf = await resp.arrayBuffer()
+    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) throw new Error('Invalid icon size')
+
+    const bytes = new Uint8Array(buf)
+    let binary = ''
+    const chunk = 0x8000
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+    }
+    return `data:${mime};base64,${btoa(binary)}`
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 // Handle runtime messages across components
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'GET_SNIFFED_RESOURCES') {
@@ -220,6 +254,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => {
         sendResponse({ success: false, error: String(err) })
       })
+    return true
+  }
+
+  if (message.type === 'FETCH_ICON_DATA_URL' && message.url) {
+    fetchIconAsDataUrl(message.url, message.pageUrl)
+      .then((dataUrl) => sendResponse({ success: true, dataUrl }))
+      .catch((err) => sendResponse({ success: false, error: String(err) }))
     return true
   }
 

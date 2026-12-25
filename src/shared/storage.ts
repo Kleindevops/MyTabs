@@ -264,7 +264,8 @@ function mergeSettings(loaded: any): AppSettings {
           b = { ...b, icon: appPreset.icon }
         }
       }
-    } else if (b.url) {
+    } else if (b.url && !b.iconCustomized) {
+      // 用户通过「编辑图标」显式选择过图标/首字模式的书签，跳过一切自动图标迁移，尊重用户选择
       const hostname = extractHostname(b.url)
       const preset = findPresetForDomain(hostname)
       if (preset) {
@@ -285,7 +286,7 @@ function mergeSettings(loaded: any): AppSettings {
     }
     // Migration: If bookmark had the old default black '#181717' (except official GitHub bm-2)
     // or if title/url is Linux, migrate to 'transparent'
-    if (b.id !== 'bm-2' && b.id !== 'bm-dev-1' && b.id !== 'bm-off-1' && (b.bgColor === '#181717' || b.bgColor === '#000000' || !b.bgColor || b.title?.toLowerCase().includes('linux') || b.url?.includes('linux.do'))) {
+    if (!b.iconCustomized && b.id !== 'bm-2' && b.id !== 'bm-dev-1' && b.id !== 'bm-off-1' && (b.bgColor === '#181717' || b.bgColor === '#000000' || !b.bgColor || b.title?.toLowerCase().includes('linux') || b.url?.includes('linux.do'))) {
       b = { ...b, bgColor: 'transparent' }
     }
     return b
